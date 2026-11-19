@@ -411,7 +411,7 @@ class Wizard(QWidget):
         for b in (self.btn_cancel, self.btn_back, self.btn_next):
             fl.addWidget(b)
         self.btn_cancel.clicked.connect(lambda _=False: self.request_close())
-        self.btn_back.clicked.connect(lambda _=False: self.go(self.idx - 1))
+        self.btn_back.clicked.connect(lambda _=False: self.go(self.idx + 1 if self.keys[self.idx] == "welcome" else self.idx - 1))
         self.btn_next.clicked.connect(lambda _=False: self.on_next())
 
         body = QHBoxLayout()
@@ -478,7 +478,8 @@ class Wizard(QWidget):
                 f"Welcome to {APP}",
                 "A calm place to write Markdown: one quiet column of text, a live preview when you want it, "
                 "and a focus mode that dims everything but the paragraph you\u2019re on.\n\n"
-                "Setup takes less than a minute. Choose Next to pick where to install it.",
+                "Choose Install and you\u2019re done in under a minute. No account, no admin password, "
+                "nothing to configure. Want to pick a folder first? Choose Customize.",
             )
             lay.addStretch()
 
@@ -531,7 +532,7 @@ class Wizard(QWidget):
             _, lay = self._page("finish", f"{APP} has been removed", "Thanks for writing with it. Any leftover files are cleared away as soon as you choose Finish.")
             lay.addStretch()
         else:
-            _, lay = self._page("finish", "You\u2019re all set", f"{APP} is installed. You\u2019ll find it in the Start menu.")
+            _, lay = self._page("finish", "You\u2019re all set", f"{APP} is installed. Find it in the Start menu or on your desktop. Double-click any .md file to open it here.")
             lay.addSpacing(22)
             self.chk_launch = Check(f"Launch {APP}", True)
             lay.addWidget(self.chk_launch)
@@ -550,16 +551,22 @@ class Wizard(QWidget):
         key = self.keys[self.idx]
         if key == "options":
             self.lbl_summary.setText(self.path_edit.text().strip())
-        labels = {"options": "Install", "confirm": "Uninstall", "finish": "Finish"}
+        labels = {"welcome": "Install", "options": "Install", "confirm": "Uninstall", "finish": "Finish"}
         self.btn_next.setText(labels.get(key, "Next"))
         self.btn_next.setVisible(key != "progress")
-        self.btn_back.setVisible(key in ("location", "options"))
+        self.btn_back.setText("Customize\u2026" if key == "welcome" else "Back")
+        self.btn_back.setVisible(key in ("welcome", "location", "options") and not self.uninstall)
         self.btn_cancel.setVisible(key not in ("progress", "finish"))
         self.btn_next.setEnabled(self._path_ok if key == "location" else True)
 
     def on_next(self):
         key = self.keys[self.idx]
-        if key in ("welcome", "location"):
+        if key == "welcome":  # one-click install with the defaults
+            self.path_edit.setText(str(default_dir()))
+            self.chk_desktop.setChecked(True)
+            self.chk_assoc.setChecked(True)
+            self.start_install()
+        elif key == "location":
             self.go(self.idx + 1)
         elif key == "options":
             self.start_install()

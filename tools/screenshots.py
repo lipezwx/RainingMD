@@ -1,0 +1,77 @@
+"""Render README screenshots offscreen.  Run from the repo root:
+    QT_QPA_PLATFORM=offscreen python tools/screenshots.py
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from PySide6.QtWidgets import QApplication
+
+import installer
+import main as ui
+
+OUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
+SAMPLE = """# Notes from a rainy Tuesday
+
+Writing is easier when the room is quiet. This page keeps *everything* else out of the way.
+
+## Why it feels calm
+
+- One centred column of text
+- A **live preview** when you want it
+- Focus mode that dims every other paragraph
+
+> Rain is just the sky taking notes.
+
+```python
+print("hello, rain")
+```
+
+| Mode | Shortcut |
+|---|---|
+| Split view | Ctrl+Shift+P |
+| Focus | Ctrl+Shift+F |
+"""
+
+
+def snap(w, name):
+    w.repaint()
+    QApplication.processEvents()
+    w.grab().save(str(OUT / name))
+    print("saved", name)
+
+
+def main():
+    app = QApplication([])
+    app.setStyle("Fusion")
+    app.setFont(ui.make_font(ui.UI_FONTS, 10))
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    w = ui.MainWindow()
+    w.resize(1120, 720)
+    w.show()
+    w.editor.setPlainText(SAMPLE)
+    for theme, mode, fname in ((ui.DARK, 0, "editor-dark.png"), (ui.DARK, 1, "split-dark.png"), (ui.LIGHT, 1, "split-light.png")):
+        w.apply_theme(theme)
+        w.set_view(mode)
+        QApplication.processEvents()
+        snap(w, fname)
+    w.apply_theme(ui.DARK)
+    w.set_view(0)
+    w.editor.setPlainText(SAMPLE)
+    c = w.editor.textCursor()
+    c.setPosition(w.editor.toPlainText().index("Writing is easier"))
+    w.editor.setTextCursor(c)
+    w.set_focus_mode(True)
+    snap(w, "focus-mode.png")
+    w.close()
+
+    app.setStyleSheet(ui.QSS.substitute(ui.theme_tokens(ui.DARK)) + __import__("string").Template(installer.EXTRA_QSS).substitute(ui.theme_tokens(ui.DARK)))
+    wz = installer.Wizard()
+    wz.show()
+    for key, fname in (("welcome", "setup-welcome.png"), ("options", "setup-customize.png"), ("finish", "setup-finish.png")):
+        wz.go(wz.keys.index(key))
+        snap(wz, fname)
+
+
+main()

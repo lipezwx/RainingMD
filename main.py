@@ -61,7 +61,7 @@ from PySide6.QtWidgets import (
 
 APP_NAME = "Raining Md"
 ORG_NAME = "Raining Company"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 # --------------------------------------------------------------------------- #
 # Palette: sampled from the Raining Company logo. Everything else is a mix of
@@ -124,17 +124,26 @@ WELCOME = """# Welcome to Raining Md
 
 A calm place to write Markdown. Nothing here but you and the words.
 
-## Things worth knowing
+## Try it in ten seconds
 
-- **Bold**, *italic* and ~~strikethrough~~ work with `Ctrl+B`, `Ctrl+I` and `Ctrl+Shift+X`.
-- `Ctrl+Shift+F` turns on focus mode: only the paragraph you are writing stays lit.
-- `Ctrl+Shift+P` cycles the live preview: editor, split, preview.
-- `F11` hides everything but the page.
-- Lists and quotes continue when you press Enter.
+1. Press `Ctrl+Shift+P` once to see your page beside the text.
+2. Press `Ctrl+Shift+F` for focus mode: only the paragraph you are writing stays lit.
+3. Press `Ctrl+Shift+T` to switch between the dark and light page.
+4. Press `F11` to hide everything but the words.
+
+## What it does
+
+- **Live preview**: editor, split view or full page.
+- **Smart writing**: lists and quotes continue when you press Enter.
+- **Export** to a styled HTML page or a PDF, ready to share.
+- **Always private**: files stay on your computer, nothing is uploaded.
 
 > Rain is just the sky taking notes.
 
-Open a file with `Ctrl+O`, or start typing.
+- [x] Open this app
+- [ ] Write something you care about
+
+Open a file with `Ctrl+O`, drop one onto the window, or just start typing.
 """
 
 # --------------------------------------------------------------------------- #
@@ -1052,6 +1061,7 @@ class MainWindow(QWidget):
         self.a_save = self._act("Save", self.save, "Ctrl+S")
         self.a_saveas = self._act("Save as\u2026", self.save_as, "Ctrl+Shift+S")
         self.a_export = self._act("Export as HTML\u2026", self.export_html, "Ctrl+Shift+E")
+        self.a_pdf = self._act("Export as PDF\u2026", self.export_pdf, "Ctrl+Shift+D")
         self.a_find = self._act("Find\u2026", self.findbar.open_bar, "Ctrl+F")
         self.a_zin = self._act("Larger text", lambda: self.zoom(1), "Ctrl+=")
         self.a_zout = self._act("Smaller text", lambda: self.zoom(-1), "Ctrl+-")
@@ -1074,7 +1084,7 @@ class MainWindow(QWidget):
 
     def show_menu(self):
         m = QMenu(self)
-        for a in (self.a_new, self.a_open, self.a_save, self.a_saveas, self.a_export):
+        for a in (self.a_new, self.a_open, self.a_save, self.a_saveas, self.a_export, self.a_pdf):
             m.addAction(a)
         m.addSeparator()
         m.addAction(self.a_find)
@@ -1288,11 +1298,35 @@ class MainWindow(QWidget):
         except OSError as err:
             self._confirm("Couldn\u2019t export", str(err.strerror or err), [("Close", "cancel", True)])
 
+    def export_pdf(self):
+        from PySide6.QtCore import QMarginsF
+        from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+
+        stem = self.path.stem if self.path else "Untitled"
+        start = str((self.path.parent if self.path else Path.home()) / f"{stem}.pdf")
+        name, _ = QFileDialog.getSaveFileName(self, "Export as PDF", start, "PDF (*.pdf)")
+        if not name:
+            return
+        # Always print on white paper with dark text, whatever theme is on screen.
+        tokens = theme_tokens(LIGHT)
+        tokens.update(bg="#ffffff", fg="#111111", panel="#f3f3f3", panel2="#ececec", line="#cccccc", soft="#444444")
+        tokens.update(
+            ui=css_families(UI_FONTS), display=css_families(DISPLAY_FONTS), mono=css_families(MONO_FONTS),
+            body="11", h1="26", h2="19", h3="14",
+        )
+        doc = QTextDocument()
+        doc.setHtml(f"<html><head><style>{PREVIEW_CSS.substitute(tokens)}</style></head><body>{md_to_html(self.editor.toPlainText())}</body></html>")
+        w = QPdfWriter(name)
+        w.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+        w.setPageMargins(QMarginsF(20, 20, 20, 20), QPageLayout.Unit.Millimeter)
+        w.setTitle(stem)
+        doc.print_(w)
+
     def about(self):
         self._confirm(
             f"{APP_NAME} {APP_VERSION}",
-            "A calm place to write Markdown.\n\nBuilt with PySide6 for the Raining Company. "
-            "The interface follows the design of GNOME Apostrophe.",
+            "A calm place to write Markdown.\n\nFree and open source. Your files never leave your computer.\n\n"
+            "Made by the Raining Company. The interface follows the design of GNOME Apostrophe.",
             [("Close", "cancel", True)],
         )
 

@@ -1,33 +1,98 @@
-# Raining Md
+<p align="center">
+  <img src="assets/logo.png" width="128" alt="Raining Md logo">
+</p>
 
-A calm Markdown editor in the Raining Company palette, modelled on GNOME Apostrophe.
-PySide6, with window chrome and installer drawn in the same style as the app.
+<h1 align="center">Raining Md</h1>
 
-## Run from source
-    run.bat                      (creates .venv, installs deps, starts the app)
+<p align="center"><b>A calm place to write Markdown.</b><br>
+One quiet column of text. Live preview when you want it. Nothing else in the way.</p>
 
-## Build the installer
-    build.bat
+<p align="center">
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe"><b>⬇ Download for Windows</b></a>
+  &nbsp;·&nbsp; Free &nbsp;·&nbsp; Open source &nbsp;·&nbsp; No account &nbsp;·&nbsp; Works offline
+</p>
 
-Output: `dist_installer\rainingmd-installer.exe`, a single branded setup:
-Welcome, Browse for a folder, options (desktop shortcut, .md association), progress, Finish.
-It installs per user (no admin prompt), adds a Start menu shortcut and registers the app in
-Windows Settings > Apps, where Uninstall opens the same-style uninstaller (`RainingMd.exe --uninstall`).
+<p align="center">
+  <img src="docs/screenshots/split-dark.png" alt="Raining Md in split view, dark theme" width="860">
+</p>
 
-The installer takes a few seconds to open: it unpacks the embedded app on launch.
+## Install in three clicks
 
-## Shortcuts
+1. **[Download `installer.exe`](https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe)** from the latest release.
+2. Double-click it and choose **Install**.
+3. Done. Raining Md opens, and you will find it in the Start menu and on your desktop.
+
+No administrator password, no account, no settings to fill in. Setup installs for your user only, adds `.md` file support, and registers itself in *Windows Settings → Apps*, so removing it is just as easy.
+
+Want to choose the folder or skip the desktop shortcut? Choose **Customize…** on the first screen.
+
+<p align="center">
+  <img src="docs/screenshots/setup-welcome.png" alt="Setup welcome screen with Install and Customize buttons" width="620">
+</p>
+
+## Why you will like it
+
+| | |
+|---|---|
+| **Distraction-free** | One centred column, no toolbars piled on top of your words. `F11` hides everything but the page. |
+| **Focus mode** | Only the paragraph you are writing stays lit. Everything else fades. |
+| **Live preview** | Editor, split view or full page. Cycle with `Ctrl+Shift+P`. |
+| **Dark and light** | A warm cream-on-ink palette. Switch with `Ctrl+Shift+T`; your choice is remembered. |
+| **Share-ready** | Export a styled **HTML** page or a clean **PDF** on white paper. |
+| **Smart writing** | Lists and quotes continue when you press Enter. Find, zoom, word count and reading time built in. |
+| **Private** | Your files stay on your computer. Nothing is uploaded, ever. |
+| **Light and fast** | Opens instantly. Drop a file on the window to open it. |
+
+### Focus mode
+
+<p align="center"><img src="docs/screenshots/focus-mode.png" alt="Focus mode dims every paragraph except the current one" width="760"></p>
+
+### Light theme
+
+<p align="center"><img src="docs/screenshots/split-light.png" alt="Split view in the light theme" width="760"></p>
+
+## Keyboard shortcuts
+
 | Action | Keys |
 |---|---|
-| New / Open / Save / Save as | Ctrl+N / O / S / Shift+S |
-| Bold / Italic / Strikethrough | Ctrl+B / I / Shift+X |
-| Heading (H1 to H3 to none) | Ctrl+H |
-| Quote / List / Code / Link | Ctrl+Shift+Q / L / C, Ctrl+K |
-| Find | Ctrl+F |
-| Cycle preview (editor, split, page) | Ctrl+Shift+P |
-| Focus mode | Ctrl+Shift+F |
-| Light / dark | Ctrl+Shift+T |
-| Text size | Ctrl+= , Ctrl+- , Ctrl+0, Ctrl+wheel |
-| Distraction-free window | F11 (Esc to leave) |
+| New / Open / Save / Save as | `Ctrl+N` / `O` / `S` / `Shift+S` |
+| Export HTML / PDF | `Ctrl+Shift+E` / `Ctrl+Shift+D` |
+| Bold / Italic / Strikethrough | `Ctrl+B` / `I` / `Shift+X` |
+| Heading (H1 → H3 → none) | `Ctrl+H` |
+| Quote / List / Code / Link | `Ctrl+Shift+Q` / `L` / `C`, `Ctrl+K` |
+| Find | `Ctrl+F` |
+| Cycle preview (editor, split, page) | `Ctrl+Shift+P` |
+| Focus mode | `Ctrl+Shift+F` |
+| Light / dark | `Ctrl+Shift+T` |
+| Text size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+wheel` |
+| Distraction-free window | `F11` (`Esc` to leave) |
 
-Palette: ink `#0D1311`, cream `#F8EFCC`, plus mixes of the two.
+## Run from source
+
+```bat
+run.bat
+```
+
+Creates a virtual environment, installs the dependencies and starts the app. Needs 64-bit Python 3.13.
+On macOS or Linux: `pip install -r requirements.txt && python main.py`.
+
+## Build the installer yourself
+
+```bat
+build.bat
+```
+
+Produces `dist_installer\rainingmd-installer.exe`. Pushing a tag such as `v1.1.0` also builds it on GitHub
+and attaches `installer.exe` to the release (see `.github/workflows/release.yml`).
+
+The logo lives in `assets/logo.svg`. After editing it, run `python tools/make_icons.py` to regenerate the PNG and
+Windows icon files, and `python tools/screenshots.py` to refresh the screenshots above.
+
+## Built with
+
+PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so everything
+shares one look. Palette: ink `#0D1311` and cream `#F8EFCC`.
+
+---
+
+<p align="center">Made by the Raining Company. <i>Rain is just the sky taking notes.</i></p>
