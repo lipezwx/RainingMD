@@ -12,26 +12,34 @@ Requires: PySide6 >= 6.12, Markdown >= 3.6
 """
 from __future__ import annotations
 
+import bisect
+import functools
 import html as htmllib
+import math
 import re
 import sys
 from pathlib import Path
 from string import Template
 
 import markdown as mdlib
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSettings, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QAction,
+    QBrush,
     QColor,
     QFont,
     QFontMetricsF,
+    QGuiApplication,
     QIcon,
     QKeySequence,
     QPainter,
+    QPainterPath,
     QPalette,
     QPen,
     QPixmap,
     QPolygonF,
+    QRadialGradient,
+    QRegion,
     QShortcut,
     QSyntaxHighlighter,
     QTextCharFormat,
@@ -61,7 +69,7 @@ from PySide6.QtWidgets import (
 
 APP_NAME = "Raining Md"
 ORG_NAME = "Raining Company"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 # --------------------------------------------------------------------------- #
 # Palette: sampled from the Raining Company logo. Everything else is a mix of
@@ -120,6 +128,150 @@ def resource(name: str) -> Path:
     return base / "assets" / name
 
 
+def clamp01(t: float) -> float:
+    return 0.0 if t < 0 else 1.0 if t > 1 else t
+
+
+def ease_out(t: float) -> float:
+    t = clamp01(t)
+    return 1 - (1 - t) ** 3
+
+
+def ease_in_out(t: float) -> float:
+    t = clamp01(t)
+    return 0.5 - 0.5 * math.cos(math.pi * t)
+
+
+# --------------------------------------------------------------------------- #
+# Rounded corners for frameless top-level windows, on every platform:
+#   dwm   Windows 11 rounds the window itself (anti-aliased, with shadow)
+#   alpha a compositor is running: paint a rounded, anti-aliased shape
+#   mask  no compositor (bare X11): clip the window with a rounded mask
+# --------------------------------------------------------------------------- #
+CORNER = 10
+
+
+@functools.lru_cache(maxsize=1)
+def _x11_compositing() -> bool:
+    try:
+        import ctypes
+        import ctypes.util
+
+        name = ctypes.util.find_library("X11")
+        if not name:
+            return False
+        x = ctypes.cdll.LoadLibrary(name)
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x.XDefaultScreen.argtypes = [ctypes.c_void_p]
+        x.XInternAtom.restype = ctypes.c_ulong
+        x.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        x.XGetSelectionOwner.restype = ctypes.c_ulong
+        x.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        d = x.XOpenDisplay(None)
+        if not d:
+            return False
+        atom = x.XInternAtom(d, f"_NET_WM_CM_S{x.XDefaultScreen(d)}".encode(), 0)
+        owner = x.XGetSelectionOwner(d, atom)
+        x.XCloseDisplay(d)
+        return bool(owner)
+    except Exception:
+        return False
+
+
+@functools.lru_cache(maxsize=1)
+def corner_mode() -> str:
+    if sys.platform == "win32":
+        return "dwm"
+    plat = QGuiApplication.platformName()
+    if plat.startswith("wayland") or plat == "cocoa":
+        return "alpha"
+    if plat == "xcb":
+        return "alpha" if _x11_compositing() else "mask"
+    return "mask"
+
+
+def rounded_path(rect: QRectF, r: float, top=True, bottom=True) -> QPainterPath:
+    path = QPainterPath()
+    if r <= 0:
+        path.addRect(rect)
+        return path
+    grow = QRectF(rect).adjusted(0, 0 if top else -r, 0, 0 if bottom else r)
+    path.addRoundedRect(grow, r, r)
+    if not (top and bottom):
+        clip = QPainterPath()
+        clip.addRect(rect)
+        path = path.intersected(clip)
+    return path
+
+
+def rounded_region(w: int, h: int, r: int) -> QRegion:
+    return QRegion(rounded_path(QRectF(0, 0, w, h), r).toFillPolygon().toPolygon())
+
+
+class Rounded:
+    """Mixin for frameless top-level widgets. Call _round_setup() in __init__,
+    _round_apply() from showEvent/resizeEvent/changeEvent, and paint with _round_paint()."""
+
+    radius = CORNER
+
+    def _round_setup(self):
+        self._corner = corner_mode()
+        if self._corner == "alpha":
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def _round_r(self) -> float:
+        return 0.0 if (self.isMaximized() or self.isFullScreen()) else float(self.radius)
+
+    def _round_apply(self):
+        r = self._round_r()
+        if self._corner == "mask":
+            if r:
+                self.setMask(rounded_region(self.width(), self.height(), int(r)))
+            else:
+                self.clearMask()
+        elif self._corner == "dwm" and self.isWindow():
+            try:
+                import ctypes
+
+                pref = ctypes.c_int(2)  # DWMWCP_ROUND
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            except Exception:
+                pass
+
+    def _round_paint(self, p: QPainter, bg: QColor, line: QColor | None):
+        r = self._round_r() if self._corner != "dwm" else 0.0
+        if not r:
+            p.fillRect(self.rect(), bg)
+            if line is not None:
+                p.setPen(line)
+                p.drawRect(0, 0, self.width() - 1, self.height() - 1)
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = rounded_path(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), r)
+        p.fillPath(path, bg)
+        if line is not None:
+            p.setPen(QPen(line, 1))
+            p.drawPath(path)
+
+
+class RoundMenu(Rounded, QMenu):
+    """QMenu with rounded corners that still look right without a compositor."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        self._corner = corner_mode()
+        if self._corner in ("alpha", "dwm"):
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self._corner == "mask":
+            self.setMask(rounded_region(self.width(), self.height(), CORNER))
+
+
 WELCOME = """# Welcome to Raining Md
 
 A calm place to write Markdown. Nothing here but you and the words.
@@ -160,16 +312,17 @@ QLineEdit { background:$panel; color:$fg; border:1px solid $line; border-radius:
     padding:6px 11px; selection-background-color:$fg; selection-color:$bg; }
 QLineEdit:focus { border:1px solid $muted; }
 QSplitter::handle { background:$line; }
+QSizeGrip { background:transparent; }
 QScrollBar:vertical { background:transparent; width:14px; margin:0; }
-QScrollBar::handle:vertical { background:$line; border-radius:3px; min-height:40px; margin:2px 4px; }
+QScrollBar::handle:vertical { background:$line; border-radius:4px; min-height:40px; margin:2px 4px; }
 QScrollBar::handle:vertical:hover { background:$muted; }
 QScrollBar:horizontal { background:transparent; height:14px; margin:0; }
-QScrollBar::handle:horizontal { background:$line; border-radius:3px; min-width:40px; margin:4px 2px; }
+QScrollBar::handle:horizontal { background:$line; border-radius:4px; min-width:40px; margin:4px 2px; }
 QScrollBar::handle:horizontal:hover { background:$muted; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
 QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
-QMenu { background:$panel; color:$fg; border:1px solid $line; padding:6px; }
+QMenu { background:$panel; color:$fg; border:1px solid $line; border-radius:10px; padding:6px; }
 QMenu::item { padding:8px 36px 8px 16px; border-radius:6px; margin:1px 0; }
 QMenu::item:selected { background:$fg; color:$bg; }
 QMenu::separator { height:1px; background:$line; margin:6px 8px; }
@@ -280,13 +433,22 @@ class IconButton(QAbstractButton):
             p.translate((self.width() - 20) / 2, (self.height() - 20) / 2)
             self._draw_glyph(p, ink)
 
+    _fonts: dict = {}
+
+    def _font(self) -> QFont:
+        f = self._fonts.get(self.kind)
+        if f is None:  # built once per glyph kind, not on every repaint
+            if self.kind == "code":
+                f = make_font(MONO_FONTS, 9.5, QFont.Weight.DemiBold)
+            else:
+                f = make_font(UI_FONTS, 10.5, QFont.Weight.Bold if self.kind == "bold" else QFont.Weight.DemiBold)
+                f.setItalic(self.kind == "italic")
+                f.setStrikeOut(self.kind == "strike")
+            self._fonts[self.kind] = f
+        return f
+
     def _draw_text(self, p: QPainter, ink: QColor):
-        f = make_font(UI_FONTS, 10.5, QFont.Weight.Bold if self.kind == "bold" else QFont.Weight.DemiBold)
-        f.setItalic(self.kind == "italic")
-        f.setStrikeOut(self.kind == "strike")
-        if self.kind == "code":
-            f = make_font(MONO_FONTS, 9.5, QFont.Weight.DemiBold)
-        p.setFont(f)
+        p.setFont(self._font())
         p.setPen(ink)
         p.drawText(QRectF(self.rect()), Qt.AlignmentFlag.AlignCenter, self.TEXT_STYLES[self.kind])
 
@@ -344,11 +506,12 @@ class IconButton(QAbstractButton):
             p.drawPolyline(QPolygonF([P(5.5, 8), P(10, 12.5), P(14.5, 8)]))
 
 
-class ThemedDialog(QDialog):
+class ThemedDialog(Rounded, QDialog):
     """Frameless message dialog in the app's own style."""
 
     def __init__(self, parent, theme: Theme, title: str, text: str, buttons):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self._round_setup()
         self.theme, self.key = theme, "cancel"
         self.setModal(True)
         self.setFixedWidth(440)
@@ -386,12 +549,14 @@ class ThemedDialog(QDialog):
         p = self.parentWidget()
         if p:
             self.move(p.frameGeometry().center() - QPoint(self.width() // 2, self.height() // 2))
+        self._round_apply()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._round_apply()
 
     def paintEvent(self, _e):
-        p = QPainter(self)
-        p.fillRect(self.rect(), self.theme.panel)
-        p.setPen(self.theme.line)
-        p.drawRect(0, 0, self.width() - 1, self.height() - 1)
+        self._round_paint(QPainter(self), self.theme.panel, self.theme.line)
 
     def ask(self) -> str:
         self.exec()
@@ -466,7 +631,9 @@ class MdHighlighter(QSyntaxHighlighter):
             return
         self.setCurrentBlockState(0)
 
-        m = self.RE_HEAD.match(text)
+        if not text:
+            return
+        m = self.RE_HEAD.match(text) if text[0] == "#" else None
         if m:
             put(m.end(2), len(text), self.f_head)
             put(0, m.end(1), self.f_marker)
@@ -482,24 +649,34 @@ class MdHighlighter(QSyntaxHighlighter):
         if m:
             put(0, m.end(), self.f_list)
 
-        for m in self.RE_BOLD.finditer(text):
-            put(m.start(), m.end(), self.f_bold)
-            put(m.start(), m.start() + 2, self.f_marker)
-            put(m.end() - 2, m.end(), self.f_marker)
-        for rx in (self.RE_ITAL_A, self.RE_ITAL_U):
-            for m in rx.finditer(text):
-                put(m.start(), m.end(), self.f_ital)
-                put(m.start(), m.start() + 1, self.f_marker)
-                put(m.end() - 1, m.end(), self.f_marker)
-        for m in self.RE_STRIKE.finditer(text):
-            put(m.start(), m.end(), self.f_strike)
-        for m in self.RE_URL.finditer(text):
-            put(m.start(), m.end(), self.f_url)
-        for m in self.RE_LINK.finditer(text):
-            put(m.start(), m.end(), self.f_url)
-            put(m.start(1), m.end(1), self.f_link)
-        for m in self.RE_CODE.finditer(text):
-            put(m.start(), m.end(), self.f_code)
+        # Cheap substring checks skip regex passes that cannot match; most
+        # lines of prose contain none of these characters.
+        star, under = "*" in text, "_" in text
+        if star or under:
+            for m in self.RE_BOLD.finditer(text):
+                put(m.start(), m.end(), self.f_bold)
+                put(m.start(), m.start() + 2, self.f_marker)
+                put(m.end() - 2, m.end(), self.f_marker)
+            for rx, ok in ((self.RE_ITAL_A, star), (self.RE_ITAL_U, under)):
+                if not ok:
+                    continue
+                for m in rx.finditer(text):
+                    put(m.start(), m.end(), self.f_ital)
+                    put(m.start(), m.start() + 1, self.f_marker)
+                    put(m.end() - 1, m.end(), self.f_marker)
+        if "~~" in text:
+            for m in self.RE_STRIKE.finditer(text):
+                put(m.start(), m.end(), self.f_strike)
+        if "http" in text:
+            for m in self.RE_URL.finditer(text):
+                put(m.start(), m.end(), self.f_url)
+        if "](" in text:
+            for m in self.RE_LINK.finditer(text):
+                put(m.start(), m.end(), self.f_url)
+                put(m.start(1), m.end(1), self.f_link)
+        if "`" in text:
+            for m in self.RE_CODE.finditer(text):
+                put(m.start(), m.end(), self.f_code)
 
 
 # --------------------------------------------------------------------------- #
@@ -516,6 +693,9 @@ class MdEdit(QPlainTextEdit):
         self.theme = DARK
         self.focus_mode = False
         self.font_pt = 13.5
+        self._col = 0.0
+        self._margins = None
+        self._focus_key = None
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -523,7 +703,7 @@ class MdEdit(QPlainTextEdit):
         self.setPlaceholderText("Start writing\u2026")
         self.highlighter = MdHighlighter(self.document())
         self.cursorPositionChanged.connect(self._on_cursor)
-        self.textChanged.connect(self.update_extras)
+        self.document().blockCountChanged.connect(self._on_blocks)
         self.set_font_pt(self.font_pt)
 
     # ---- appearance ----
@@ -531,7 +711,9 @@ class MdEdit(QPlainTextEdit):
         self.font_pt = pt
         f = make_font(MONO_FONTS, pt)
         self.setFont(f)
-        self.setTabStopDistance(4 * QFontMetricsF(f).horizontalAdvance(" "))
+        fm = QFontMetricsF(f)
+        self.setTabStopDistance(4 * fm.horizontalAdvance(" "))
+        self._col = fm.horizontalAdvance("0") * 78
         self._relayout()
 
     def apply_theme(self, t: Theme):
@@ -545,12 +727,15 @@ class MdEdit(QPlainTextEdit):
             pal.setColor(group, QPalette.ColorRole.PlaceholderText, t.muted)
         self.setPalette(pal)
         self.highlighter.set_theme(t)
-        self.update_extras()
+        self.update_extras(force=True)
 
     def _relayout(self):
-        col = QFontMetricsF(self.font()).horizontalAdvance("0") * 78
-        side = max(28, int((self.width() - col) / 2))
-        self.setViewportMargins(side, 40, side, 40)
+        side = max(28, int((self.width() - self._col) / 2))
+        vert = 40 if self.height() > 360 else 16
+        m = (side, vert, side, vert)
+        if m != self._margins:  # avoid a full relayout when nothing moved
+            self._margins = m
+            self.setViewportMargins(*m)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -560,9 +745,13 @@ class MdEdit(QPlainTextEdit):
     def set_focus_mode(self, on: bool):
         self.focus_mode = on
         self.setCenterOnScroll(on)
-        self.update_extras()
+        self.update_extras(force=True)
         if on:
             QTimer.singleShot(0, self._center_cursor)
+
+    def _on_blocks(self, *_):
+        if self.focus_mode:
+            self.update_extras()
 
     def _on_cursor(self):
         self.update_extras()
@@ -574,30 +763,44 @@ class MdEdit(QPlainTextEdit):
         sb = self.verticalScrollBar()
         sb.setValue(sb.value() + r.center().y() - self.viewport().height() // 2)
 
-    def update_extras(self):
+    def update_extras(self, force: bool = False):
+        """Dim everything but the current paragraph. The selections are text
+        cursors, so they follow edits on their own; they are only rebuilt when
+        the cursor moves to another paragraph, not on every keystroke."""
+        if not self.focus_mode:
+            if self._focus_key is not None or force:
+                self._focus_key = None
+                self.setExtraSelections([])
+            return
+        doc = self.document()
+        cur = self.textCursor()
+        # positionInBlock()==0 is part of the key: text typed at the very start
+        # of a paragraph would otherwise be swallowed by the "before" range.
+        key = (cur.blockNumber(), cur.positionInBlock() == 0, doc.blockCount(), self.theme.name)
+        if key == self._focus_key and not force:
+            return
+        self._focus_key = key
         sels = []
-        if self.focus_mode:
-            doc = self.document()
-            blk = self.textCursor().block()
-            fmt = QTextCharFormat()
-            fmt.setForeground(self.theme.dim)
-            end_doc = max(0, doc.characterCount() - 1)
-            start = blk.position()
-            after = min(end_doc, blk.position() + blk.length())
-            if start > 0:
-                s = QTextEdit.ExtraSelection()
-                c = QTextCursor(doc)
-                c.setPosition(0)
-                c.setPosition(start, QTextCursor.MoveMode.KeepAnchor)
-                s.cursor, s.format = c, fmt
-                sels.append(s)
-            if after < end_doc:
-                s = QTextEdit.ExtraSelection()
-                c = QTextCursor(doc)
-                c.setPosition(after)
-                c.setPosition(end_doc, QTextCursor.MoveMode.KeepAnchor)
-                s.cursor, s.format = c, fmt
-                sels.append(s)
+        blk = cur.block()
+        fmt = QTextCharFormat()
+        fmt.setForeground(self.theme.dim)
+        end_doc = max(0, doc.characterCount() - 1)
+        start = blk.position()
+        after = min(end_doc, blk.position() + blk.length())
+        if start > 0:
+            s = QTextEdit.ExtraSelection()
+            c = QTextCursor(doc)
+            c.setPosition(0)
+            c.setPosition(start, QTextCursor.MoveMode.KeepAnchor)
+            s.cursor, s.format = c, fmt
+            sels.append(s)
+        if after < end_doc:
+            s = QTextEdit.ExtraSelection()
+            c = QTextCursor(doc)
+            c.setPosition(after)
+            c.setPosition(end_doc, QTextCursor.MoveMode.KeepAnchor)
+            s.cursor, s.format = c, fmt
+            sels.append(s)
         self.setExtraSelections(sels)
 
     # ---- input ----
@@ -741,8 +944,14 @@ class MdEdit(QPlainTextEdit):
 # --------------------------------------------------------------------------- #
 # Preview
 # --------------------------------------------------------------------------- #
+_MD = None
+
+
 def md_to_html(text: str) -> str:
-    out = mdlib.markdown(text, extensions=["fenced_code", "tables", "sane_lists", "footnotes"], output_format="html")
+    global _MD
+    if _MD is None:  # building the parser and its extensions once saves ~40% per render
+        _MD = mdlib.Markdown(extensions=["fenced_code", "tables", "sane_lists", "footnotes"], output_format="html")
+    out = _MD.reset().convert(text)
     out = re.sub(r"(?<!~)~~(?=\S)(.+?)(?<=\S)~~(?!~)", r"<s>\1</s>", out)
     out = out.replace("<li>[ ] ", "<li>\u2610 ").replace("<li>[x] ", "<li>\u2611 ").replace("<li>[X] ", "<li>\u2611 ")
     out = out.replace("<table>", '<table border="1" cellspacing="0" cellpadding="7" width="100%">')
@@ -754,20 +963,38 @@ class Preview(QTextBrowser):
         super().__init__()
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setOpenExternalLinks(True)
+        self._key = None
+        self._margins = None
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         side = max(28, (self.width() - 720) // 2)
-        self.setViewportMargins(side, 40, side, 40)
+        vert = 40 if self.height() > 360 else 16
+        m = (side, vert, side, vert)
+        if m != self._margins:
+            self._margins = m
+            self.setViewportMargins(*m)
 
-    def show_markdown(self, text: str, t: Theme, base_pt: float):
+    def show_markdown(self, text: str, t: Theme, base_pt: float) -> bool:
+        """Render the page. Returns False (and does nothing) when the text,
+        theme and size are identical to what is already on screen."""
+        key = (text, t.name, round(base_pt, 2))
+        if key == self._key:
+            return False
+        self._key = key
         tokens = theme_tokens(t)
         tokens.update(
             ui=css_families(UI_FONTS), display=css_families(DISPLAY_FONTS), mono=css_families(MONO_FONTS),
             body=f"{base_pt:.1f}", h1=f"{base_pt * 2.5:.1f}", h2=f"{base_pt * 1.75:.1f}", h3=f"{base_pt * 1.3:.1f}",
         )
         css = PREVIEW_CSS.substitute(tokens)
+        sb = self.verticalScrollBar()
+        keep = sb.value()
+        self.setUpdatesEnabled(False)
         self.setHtml(f"<html><head><style>{css}</style></head><body>{md_to_html(text)}</body></html>")
+        sb.setValue(keep)
+        self.setUpdatesEnabled(True)
+        return True
 
 
 # --------------------------------------------------------------------------- #
@@ -920,15 +1147,273 @@ class TitleBar(Bar):
 
 
 # --------------------------------------------------------------------------- #
+# Decoration: low-opacity waves in the lower-right corner
+# --------------------------------------------------------------------------- #
+class WaveOverlay(QWidget):
+    """A few soft wave lines that fade out toward the top-left. Rendered once
+    into a cached pixmap per size/theme, so a repaint is a single blit."""
+
+    LINES = 7
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.theme = DARK
+        self._pix: QPixmap | None = None
+        self._key = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def set_theme(self, t: Theme):
+        self.theme = t
+        self.update()
+
+    def place(self, area: QRect):
+        """Anchor to the bottom-right corner of `area` (parent coordinates)."""
+        w = int(min(460, max(220, area.width() * 0.42)))
+        h = int(min(230, max(120, area.height() * 0.34)))
+        self.setGeometry(area.right() + 1 - w, area.bottom() + 1 - h, w, h)
+
+    def _render(self, w: int, h: int, dpr: float) -> QPixmap:
+        pm = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        strength = 0.15 if self.theme is DARK else 0.13
+        g = QRadialGradient(QPointF(w, h), max(w, h) * 1.05)
+        for stop, a in ((0.0, strength), (0.55, strength * 0.55), (1.0, 0.0)):
+            c = QColor(self.theme.fg)
+            c.setAlphaF(a)
+            g.setColorAt(stop, c)
+        brush = QBrush(g)
+        gap = h / (self.LINES + 1.2)
+        for i in range(self.LINES):
+            base = h - gap * (i + 0.6)
+            amp = gap * (0.20 + 0.035 * i)
+            wl = 150.0 + 14 * i
+            phase = i * 0.9
+            path = QPainterPath()
+            for k, x in enumerate(range(-8, w + 9, 4)):
+                y = base + amp * math.sin(2 * math.pi * x / wl + phase)
+                path.moveTo(x, y) if k == 0 else path.lineTo(x, y)
+            p.setPen(QPen(brush, 1.35 if i % 2 == 0 else 0.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPath(path)
+        p.end()
+        return pm
+
+    def paintEvent(self, _e):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), self.theme.name, dpr)
+        if key != self._key or self._pix is None:
+            self._key = key
+            self._pix = self._render(self.width(), self.height(), dpr)
+        QPainter(self).drawPixmap(0, 0, self._pix)
+
+
+# --------------------------------------------------------------------------- #
+# Welcome screen: the app name written out by hand, then the page fades in
+# --------------------------------------------------------------------------- #
+HAND_FONTS = [
+    "Segoe Script", "Ink Free", "Lucida Handwriting", "Brush Script MT", "Snell Roundhand",
+    "Apple Chancery", "URW Chancery L", "Z003", "Dancing Script", "Comic Neue",
+]
+
+
+class _Stroke:
+    """A polyline with cumulative lengths, so any prefix of it can be drawn fast."""
+
+    __slots__ = ("pts", "cum", "length", "poly")
+
+    def __init__(self, pts):
+        self.pts = pts
+        self.cum = [0.0]
+        for a, b in zip(pts, pts[1:]):
+            self.cum.append(self.cum[-1] + math.hypot(b.x() - a.x(), b.y() - a.y()))
+        self.length = self.cum[-1]
+        self.poly = QPolygonF(pts)
+
+    def draw(self, p: QPainter, upto: float) -> QPointF | None:
+        """Draw the first `upto` pixels of the stroke; return the pen tip."""
+        if upto >= self.length:
+            p.drawPolyline(self.poly)
+            return None
+        i = bisect.bisect_right(self.cum, upto)
+        if i <= 0:
+            return self.pts[0]
+        a, b = self.pts[i - 1], self.pts[min(i, len(self.pts) - 1)]
+        seg = self.cum[min(i, len(self.cum) - 1)] - self.cum[i - 1]
+        f = 0.0 if seg <= 0 else (upto - self.cum[i - 1]) / seg
+        tip = QPointF(a.x() + (b.x() - a.x()) * f, a.y() + (b.y() - a.y()) * f)
+        p.drawPolyline(QPolygonF(self.pts[:i] + [tip]))
+        return tip
+
+
+class WelcomeOverlay(QWidget):
+    """Plays once at start-up. Click, scroll or press any key to skip."""
+
+    WRITE_MS = 2000      # pen traces the letters
+    FILL_AT, FILL_MS = 1550, 650
+    LINE_AT, LINE_MS = 1700, 650   # wavy underline flourish
+    TAG_AT, TAG_MS = 2050, 550
+    FADE_AT, FADE_MS = 3250, 480
+    TOTAL = FADE_AT + FADE_MS
+
+    finished = Signal()
+
+    def __init__(self, parent, theme: Theme):
+        super().__init__(parent)
+        self.theme = theme
+        self.radius = 0.0   # bottom corners, to match a rounded window
+        self.ms = 0.0
+        self._strokes: list[_Stroke] = []
+        self._total = 0.0
+        self._fill = QPainterPath()
+        self._line: _Stroke | None = None
+        self._pen_w = 2.0
+        self._tag_y = 0.0
+        self._tag_font = make_font(UI_FONTS, 12)
+        self._hint_font = make_font(UI_FONTS, 9)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.anim = QVariantAnimation(self)
+        self.anim.setStartValue(0.0)
+        self.anim.setEndValue(float(self.TOTAL))
+        self.anim.setDuration(self.TOTAL)
+        self.anim.valueChanged.connect(self._tick)
+        self.anim.finished.connect(self._finish)
+
+    # ---- control ----
+    def start(self):
+        self._build()
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self.anim.start()
+
+    def skip(self):
+        if self.anim.currentTime() < self.FADE_AT:
+            self.anim.setCurrentTime(self.FADE_AT)
+
+    def _tick(self, v):
+        self.ms = float(v)
+        self.update()
+
+    def _finish(self):
+        self.hide()
+        self.finished.emit()
+        self.deleteLater()
+
+    def mousePressEvent(self, _e):
+        self.skip()
+
+    def wheelEvent(self, _e):
+        self.skip()
+
+    def keyPressEvent(self, _e):
+        self.skip()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._build()
+
+    # ---- geometry (rebuilt only on resize, never per frame) ----
+    def _build(self):
+        w, h = self.width(), self.height()
+        if w < 40 or h < 40:
+            return
+        px = max(40, min(128, int(min(w * 0.11, h * 0.24))))
+        f = QFont()
+        f.setFamilies(HAND_FONTS + DISPLAY_FONTS)
+        f.setPixelSize(px)
+        path = QPainterPath()
+        path.addText(0, 0, f, APP_NAME)
+        br = path.boundingRect()
+        path.translate((w - br.width()) / 2 - br.x(), h * 0.45 - br.y() - br.height() / 2)
+        self._fill = path
+        br = path.boundingRect()
+        polys = sorted(path.toSubpathPolygons(), key=lambda q: q.boundingRect().left())
+        self._strokes = [_Stroke(list(q)) for q in polys if q.size() > 1]
+        self._total = sum(s.length for s in self._strokes) or 1.0
+        self._pen_w = max(1.3, px / 46)
+        # flourish: a gentle wave under the word, echoing the corner pattern
+        y0, amp, wl = br.bottom() + px * 0.22, px * 0.045, px * 1.1
+        x0, x1 = br.left() + br.width() * 0.04, br.right() - br.width() * 0.04
+        n = max(2, int((x1 - x0) / 3))
+        self._line = _Stroke([QPointF(x0 + (x1 - x0) * k / n, y0 + amp * math.sin(2 * math.pi * (x0 + (x1 - x0) * k / n) / wl)) for k in range(n + 1)])
+        self._tag_y = y0 + px * 0.34
+
+    # ---- drawing ----
+    def paintEvent(self, _e):
+        t = self.theme
+        ms = self.ms
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fade = 1.0 - ease_out((ms - self.FADE_AT) / self.FADE_MS)
+        p.setOpacity(fade)
+        if self.radius:
+            p.setClipPath(rounded_path(QRectF(self.rect()), self.radius, top=False))
+        p.fillRect(self.rect(), t.bg)
+        if not self._strokes:
+            return
+
+        # 1. filled letters arrive softly once the pen has done most of the work
+        fa = ease_in_out((ms - self.FILL_AT) / self.FILL_MS)
+        if fa > 0:
+            p.setOpacity(fade * fa)
+            p.fillPath(self._fill, t.fg)
+            p.setOpacity(fade)
+
+        # 2. the pen: trace each contour in reading order
+        pen = QPen(t.fg, self._pen_w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        left = ease_in_out(ms / self.WRITE_MS) * self._total
+        tip = None
+        for s in self._strokes:
+            if left <= 0:
+                break
+            tip = s.draw(p, left)
+            left -= s.length
+        if self._line is not None:
+            lp = ease_in_out((ms - self.LINE_AT) / self.LINE_MS)
+            if lp > 0:
+                p.setPen(QPen(t.muted, self._pen_w * 0.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                lt = self._line.draw(p, lp * self._line.length)
+                tip = lt if lp < 1 else tip
+        if tip is not None and ms < self.LINE_AT + self.LINE_MS:
+            p.setPen(Qt.PenStyle.NoPen)
+            glow = QColor(t.fg)
+            glow.setAlphaF(0.18)
+            p.setBrush(glow)
+            p.drawEllipse(tip, self._pen_w * 4, self._pen_w * 4)
+            p.setBrush(t.fg)
+            p.drawEllipse(tip, self._pen_w * 1.3, self._pen_w * 1.3)
+
+        # 3. tagline and hint
+        ta = ease_out((ms - self.TAG_AT) / self.TAG_MS)
+        if ta > 0:
+            p.setOpacity(fade * ta)
+            p.setPen(t.soft)
+            p.setFont(self._tag_font)
+            r = QRectF(0, self._tag_y + (1 - ta) * 10, self.width(), 30)
+            p.drawText(r, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, "A calm place to write.")
+            p.setOpacity(fade * ta * 0.8)
+            p.setPen(t.muted)
+            p.setFont(self._hint_font)
+            p.drawText(QRectF(0, self.height() - 56, self.width(), 24), Qt.AlignmentFlag.AlignCenter, "Click or press any key to start writing")
+
+
+# --------------------------------------------------------------------------- #
 # Main window
 # --------------------------------------------------------------------------- #
 VIEW_TIPS = ["Preview: editor only", "Preview: split view", "Preview: full page"]
 MD_FILTER = "Markdown (*.md *.markdown *.mdown);;Text (*.txt);;All files (*)"
 
 
-class MainWindow(QWidget):
+class MainWindow(Rounded, QWidget):
     def __init__(self, path: str | None = None):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+        self._round_setup()
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(QIcon(str(resource("icon.png"))))
         self.setMinimumSize(560, 420)
@@ -939,6 +1424,9 @@ class MainWindow(QWidget):
         self.path: Path | None = None
         self.view_mode = 0
         self._was_max = False
+        self._compact = None
+        self.welcome: WelcomeOverlay | None = None
+        self._welcome_pending = not (path and Path(path).is_file()) and self.settings.value("welcome", True) not in (False, "false")
         self.theme = LIGHT if self.settings.value("theme", "dark") == "light" else DARK
         try:
             pt = float(self.settings.value("font_pt", 13.5))
@@ -965,16 +1453,24 @@ class MainWindow(QWidget):
         root.addWidget(self.findbar)
         root.addWidget(self.footer)
 
+        self.waves = WaveOverlay(self)
+        self.splitter.installEventFilter(self)
+
         self._build_actions()
+        # Expensive work (preview render, word count) waits for a pause in
+        # typing; the pause grows with the document so big files stay snappy.
         self.pv_timer = QTimer(self, singleShot=True, interval=160)
         self.pv_timer.timeout.connect(self.refresh_preview)
-        self.st_timer = QTimer(self, singleShot=True, interval=90)
-        self.st_timer.timeout.connect(self.update_stats)
+        self.wc_timer = QTimer(self, singleShot=True, interval=120)
+        self.wc_timer.timeout.connect(self.update_words)
+        # Relabelling the footer forces a layout pass, so even the line/column
+        # readout is coalesced: one update per burst of keys, not per key.
+        self.pos_timer = QTimer(self, singleShot=True, interval=45)
+        self.pos_timer.timeout.connect(self.update_position)
 
-        self.editor.textChanged.connect(self.pv_timer.start)
-        self.editor.textChanged.connect(self.st_timer.start)
-        self.editor.cursorPositionChanged.connect(self.st_timer.start)
-        self.editor.selectionChanged.connect(self.st_timer.start)
+        self.editor.textChanged.connect(self._text_changed)
+        self.editor.cursorPositionChanged.connect(self.pos_timer.start)
+        self.editor.selectionChanged.connect(self.wc_timer.start)
         self.editor.verticalScrollBar().valueChanged.connect(self._sync_scroll)
         self.editor.document().modificationChanged.connect(self._update_title)
 
@@ -1009,6 +1505,52 @@ class MainWindow(QWidget):
         self._update_title()
         self.update_stats()
 
+    # ---- overlays and adaptive layout ----
+    def eventFilter(self, obj, e):
+        if obj is self.splitter and e.type() in (QEvent.Type.Resize, QEvent.Type.Move):
+            self._place_overlays()
+        return super().eventFilter(obj, e)
+
+    def _place_overlays(self):
+        self.waves.place(self.splitter.geometry())
+        self.waves.raise_()
+        if self.welcome is not None:
+            top = self.titlebar.geometry().bottom() + 1 if self.titlebar.isVisible() else 0
+            m = self.layout().contentsMargins()
+            self.welcome.setGeometry(m.left(), top, self.width() - m.left() - m.right(), self.height() - top - m.bottom())
+            self.welcome.radius = max(0.0, self._round_r() - 1) if self._corner == "alpha" else 0.0
+            self.welcome.raise_()
+            self.waves.raise_()
+
+    def _adapt(self):
+        """Trim chrome as the window narrows so nothing collides or clips."""
+        w = self.width()
+        compact = 0 if w >= 900 else 1 if w >= 720 else 2
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.titlebar.title.setVisible(compact < 2)
+        self.lbl_pos.setVisible(compact < 2)
+        for b in self.fmt_buttons[6:]:
+            b.setVisible(compact < 2)
+        self.update_words()
+
+    def play_welcome(self):
+        if self.welcome is not None:
+            return
+        self.welcome = WelcomeOverlay(self, self.theme)
+        self.welcome.finished.connect(self._welcome_done)
+        self._place_overlays()
+        self.welcome.start()
+        self.waves.raise_()  # the waves stay visible over the welcome screen
+
+    def _welcome_done(self):
+        self.welcome = None
+        self.editor.setFocus()
+
+    def _set_welcome_on_start(self, on: bool):
+        self.settings.setValue("welcome", bool(on))
+
     # ---- construction helpers ----
     def _build_footer(self) -> Bar:
         bar = Bar("top")
@@ -1031,6 +1573,7 @@ class MainWindow(QWidget):
             b = IconButton(kind, tip, (32, 30))
             b.clicked.connect(lambda _=False, f=fn: f())
             lay.addWidget(b)
+            self.fmt_buttons.append(b)
         lay.addStretch()
         self.lbl_words = QLabel("")
         self.lbl_words.setObjectName("stat")
@@ -1070,6 +1613,10 @@ class MainWindow(QWidget):
         self.a_view = self._act("Cycle preview", self.cycle_view, "Ctrl+Shift+P")
         self.a_theme = self._act("Switch light / dark", self.toggle_theme, "Ctrl+Shift+T")
         self.a_zen = self._act("Distraction-free window", self.toggle_zen, "F11")
+        self.a_welcome = self._act("Play welcome animation", self.play_welcome)
+        self.a_welcome_start = QAction("Welcome animation at start", self, checkable=True)
+        self.a_welcome_start.setChecked(self.settings.value("welcome", True) not in (False, "false"))
+        self.a_welcome_start.toggled.connect(self._set_welcome_on_start)
         self.a_about = self._act("About Raining Md", self.about)
         self.a_quit = self._act("Quit", self.close, "Ctrl+Q")
         # Formatting shortcuts (buttons live in the footer)
@@ -1083,7 +1630,7 @@ class MainWindow(QWidget):
         self._act("Link", e.insert_link, "Ctrl+K")
 
     def show_menu(self):
-        m = QMenu(self)
+        m = RoundMenu(self)
         for a in (self.a_new, self.a_open, self.a_save, self.a_saveas, self.a_export, self.a_pdf):
             m.addAction(a)
         m.addSeparator()
@@ -1095,6 +1642,8 @@ class MainWindow(QWidget):
         for a in (self.a_focus, self.a_view, self.a_theme, self.a_zen):
             m.addAction(a)
         m.addSeparator()
+        m.addAction(self.a_welcome)
+        m.addAction(self.a_welcome_start)
         m.addAction(self.a_about)
         m.addAction(self.a_quit)
         btn = self.titlebar.b_menu
@@ -1111,6 +1660,10 @@ class MainWindow(QWidget):
         for b in self.findChildren(IconButton):
             b.theme = t
             b.update()
+        self.waves.set_theme(t)
+        if self.welcome is not None:
+            self.welcome.theme = t
+            self.welcome.update()
         self.editor.apply_theme(t)
         self.refresh_preview()
         self.update()
@@ -1143,11 +1696,19 @@ class MainWindow(QWidget):
         self.titlebar.b_focus.setChecked(on)
         self.editor.setFocus()
 
+    def _text_changed(self):
+        n = self.editor.document().characterCount()
+        self.wc_timer.setInterval(120 if n < 30_000 else 300 if n < 300_000 else 800)
+        self.wc_timer.start()
+        if self.view_mode:  # no preview on screen, no rendering
+            self.pv_timer.setInterval(160 if n < 30_000 else 400 if n < 300_000 else 1000)
+            self.pv_timer.start()
+
     def refresh_preview(self):
         if self.view_mode == 0:
             return
-        self.preview.show_markdown(self.editor.toPlainText(), self.theme, max(9.0, self.editor.font_pt - 1.5))
-        QTimer.singleShot(0, self._sync_scroll)
+        if self.preview.show_markdown(self.editor.toPlainText(), self.theme, max(9.0, self.editor.font_pt - 1.5)):
+            QTimer.singleShot(0, self._sync_scroll)
 
     def _sync_scroll(self, *_):
         if self.view_mode != 1:
@@ -1177,25 +1738,39 @@ class MainWindow(QWidget):
         self.showNormal() if self.isMaximized() else self.showMaximized()
 
     def _escape(self):
-        if self.findbar.isVisible():
+        if self.welcome is not None:
+            self.welcome.skip()
+        elif self.findbar.isVisible():
             self.findbar.close_bar()
         elif self.isFullScreen():
             self.toggle_zen()
 
     # ---- statistics and title ----
+    RE_WORD = re.compile(r"[\w'\u2019-]+")
+
     def update_stats(self):
+        self.update_words()
+        self.update_position()
+
+    def update_position(self):
         c = self.editor.textCursor()
-        sel = c.selectedText()
+        text = f"Line {c.blockNumber() + 1}, column {c.positionInBlock() + 1}"
+        if text != self.lbl_pos.text():
+            self.lbl_pos.setText(text)
+
+    def update_words(self):
+        sel = self.editor.textCursor().selectedText()
         text = sel if sel else self.editor.toPlainText()
-        words = len(re.findall(r"[\w'\u2019-]+", text))
+        words = sum(1 for _ in self.RE_WORD.finditer(text))
         chars = len(text)
         mins = 0 if words == 0 else max(1, round(words / 230))
         label = f"{words:,} words" + (" selected" if sel else "")
-        label += f"     {chars:,} characters"
-        if mins and not sel:
-            label += f"     {mins} min read"
-        self.lbl_words.setText(label)
-        self.lbl_pos.setText(f"Line {c.blockNumber() + 1}, column {c.positionInBlock() + 1}")
+        if not self._compact:
+            label += f"     {chars:,} characters"
+            if mins and not sel:
+                label += f"     {mins} min read"
+        if label != self.lbl_words.text():
+            self.lbl_words.setText(label)
 
     def _update_title(self, *_):
         name = self.path.name if self.path else "Untitled"
@@ -1351,11 +1926,16 @@ class MainWindow(QWidget):
         e.accept()
 
     def paintEvent(self, _e):
-        p = QPainter(self)
-        p.fillRect(self.rect(), self.theme.bg)
-        if not (self.isMaximized() or self.isFullScreen()):
-            p.setPen(self.theme.line)
-            p.drawRect(0, 0, self.width() - 1, self.height() - 1)
+        flat = self.isMaximized() or self.isFullScreen()
+        self._round_paint(QPainter(self), self.theme.bg, None if flat else self.theme.line)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._round_apply()
+        if not hasattr(self, "waves"):
+            return
+        self._adapt()
+        self._place_overlays()
 
     def changeEvent(self, e):
         if e.type() == QEvent.Type.WindowStateChange:
@@ -1365,18 +1945,18 @@ class MainWindow(QWidget):
             self.titlebar.b_max.kind = "restore" if self.isMaximized() else "max"
             self.titlebar.b_max.setToolTip("Restore" if self.isMaximized() else "Maximise")
             self.titlebar.b_max.update()
+            self._round_apply()
+            self._place_overlays()
+            self.update()
         super().changeEvent(e)
 
     def showEvent(self, e):
         super().showEvent(e)
-        if sys.platform == "win32":
-            try:  # Windows 11: round the corners of the frameless window
-                import ctypes
-                pref = ctypes.c_int(2)  # DWMWCP_ROUND
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref))
-            except Exception:
-                pass
+        self._round_apply()
         self.editor.setFocus()
+        if self._welcome_pending:
+            self._welcome_pending = False
+            self.play_welcome()  # before the first paint, so the editor never flashes
 
     def nativeEvent(self, event_type, message):
         """Windows: native resize edges and a real caption area (Aero Snap, shake, drag-to-maximise)."""

@@ -41,7 +41,8 @@ Want to choose the folder or skip the desktop shortcut? Choose **Customize…** 
 | **Share-ready** | Export a styled **HTML** page or a clean **PDF** on white paper. |
 | **Smart writing** | Lists and quotes continue when you press Enter. Find, zoom, word count and reading time built in. |
 | **Private** | Your files stay on your computer. Nothing is uploaded, ever. |
-| **Light and fast** | Opens instantly. Drop a file on the window to open it. |
+| **A warm welcome** | The name writes itself out by hand when the app opens. Click or press any key to skip; turn it off in the menu. |
+| **Light and fast** | Opens instantly and stays smooth on long documents: the preview and word count wait for a pause in your typing. Drop a file on the window to open it. |
 
 ### Focus mode
 
