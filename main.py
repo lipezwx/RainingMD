@@ -18,11 +18,11 @@ import html as htmllib
 import math
 import re
 import sys
+import threading
 from pathlib import Path
 from string import Template
 
-import markdown as mdlib
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSettings, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSettings, Qt, QThread, QTimer, QVariantAnimation, Signal, Slot
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -59,7 +59,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QPlainTextEdit,
     QPushButton,
-    QSizeGrip,
     QSplitter,
     QTextBrowser,
     QTextEdit,
@@ -104,9 +103,43 @@ class Theme:
 DARK = Theme("dark", INK, CREAM)
 LIGHT = Theme("light", CREAM, INK)
 
-UI_FONTS = ["Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", "Arial"]
-DISPLAY_FONTS = ["Bahnschrift SemiBold Condensed", "Bahnschrift", "Segoe UI Semibold", "Arial Narrow"]
-MONO_FONTS = ["Cascadia Mono", "Cascadia Code", "Consolas", "SF Mono", "DejaVu Sans Mono", "Courier New"]
+IS_MAC = sys.platform == "darwin"
+IS_WIN = sys.platform == "win32"
+
+# Each list runs Windows -> macOS -> Linux. The display and handwriting faces
+# ship in assets/fonts (SIL OFL), so headings and the welcome screen look the
+# same on every system even where Bahnschrift or Segoe Script are missing.
+UI_FONTS = [
+    "Segoe UI Variable Text", "Segoe UI", ".AppleSystemUIFont", "SF Pro Text", "Helvetica Neue",
+    "Inter", "Cantarell", "Noto Sans", "Ubuntu", "DejaVu Sans", "Arial",
+]
+DISPLAY_FONTS = [
+    "Bahnschrift SemiBold Condensed", "Bahnschrift", "Barlow Semi Condensed SemiBold", "Barlow Semi Condensed",
+    "Avenir Next Condensed", "Segoe UI Semibold", "Arial Narrow",
+]
+MONO_FONTS = [
+    "Cascadia Mono", "Cascadia Code", "Consolas", "SF Mono", "Menlo", "JetBrains Mono", "Fira Code",
+    "Noto Sans Mono", "Ubuntu Mono", "DejaVu Sans Mono", "Courier New",
+]
+
+
+def load_bundled_fonts():
+    """Register the fonts in assets/fonts with Qt (a few ms, no install needed)."""
+    from PySide6.QtGui import QFontDatabase
+
+    folder = resource("fonts")
+    if folder.is_dir():
+        for f in sorted(folder.glob("*.ttf")):
+            QFontDatabase.addApplicationFont(str(f))
+
+
+def native_keys(text: str) -> str:
+    """Show shortcuts the way each platform writes them (Cmd on macOS)."""
+    if not IS_MAC:
+        return text
+    for a, b in (("Ctrl+", "\u2318"), ("Shift+", "\u21e7"), ("Alt+", "\u2325")):
+        text = text.replace(a, b)
+    return text
 
 
 def make_font(families, size=10.0, weight=None, italic=False) -> QFont:
@@ -119,8 +152,20 @@ def make_font(families, size=10.0, weight=None, italic=False) -> QFont:
     return f
 
 
+@functools.lru_cache(maxsize=8)
+def _resolved(families: tuple) -> str:
+    from PySide6.QtGui import QFontInfo
+
+    return QFontInfo(make_font(families)).family()
+
+
 def css_families(families) -> str:
-    return ",".join(f"'{x}'" for x in families)
+    """Qt rich text only reliably honours the first family, so lead with the
+    face Qt actually picked from the list on this machine."""
+    fams = list(families)
+    if QGuiApplication.instance() is not None:
+        fams.insert(0, _resolved(tuple(families)))
+    return ",".join(f"'{x}'" for x in dict.fromkeys(fams))
 
 
 def resource(name: str) -> Path:
@@ -402,7 +447,7 @@ class IconButton(QAbstractButton):
         self.kind = kind
         self.mode = 0
         self.theme = DARK
-        self.setToolTip(tip)
+        self.setToolTip(native_keys(tip))
         self.setCheckable(checkable)
         self.setFixedSize(*size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -611,11 +656,16 @@ class MdHighlighter(QSyntaxHighlighter):
         self.f_fence = fmt(t.soft, bg=t.panel)
         self.rehighlight()
 
+    RE_ASTRAL = re.compile("[\U00010000-\U0010FFFF]")
+
     def highlightBlock(self, text: str):
-        astral = any(ord(c) > 0xFFFF for c in text)
+        # Qt counts UTF-16 units; Python counts code points. They only differ
+        # when the line has emoji or other astral characters (found by one
+        # C-level regex scan instead of a Python loop over every character).
+        astral = [m.start() for m in self.RE_ASTRAL.finditer(text)] if text else []
 
         def u16(i: int) -> int:  # python index -> UTF-16 index
-            return i + sum(1 for c in text[:i] if ord(c) > 0xFFFF) if astral else i
+            return i + bisect.bisect_left(astral, i) if astral else i
 
         def put(s: int, e: int, f: QTextCharFormat):
             self.setFormat(u16(s), u16(e) - u16(s), f)
@@ -944,18 +994,37 @@ class MdEdit(QPlainTextEdit):
 # --------------------------------------------------------------------------- #
 # Preview
 # --------------------------------------------------------------------------- #
-_MD = None
+_MD = threading.local()
 
 
 def md_to_html(text: str) -> str:
-    global _MD
-    if _MD is None:  # building the parser and its extensions once saves ~40% per render
-        _MD = mdlib.Markdown(extensions=["fenced_code", "tables", "sane_lists", "footnotes"], output_format="html")
-    out = _MD.reset().convert(text)
+    md = getattr(_MD, "parser", None)
+    if md is None:
+        # Imported on first use (keeps it off the start-up path) and built once
+        # per thread: building parser + extensions is ~40% of a small render,
+        # and a Markdown instance must not be shared between threads.
+        import markdown as mdlib
+
+        md = _MD.parser = mdlib.Markdown(extensions=["fenced_code", "tables", "sane_lists", "footnotes"], output_format="html")
+    out = md.reset().convert(text)
     out = re.sub(r"(?<!~)~~(?=\S)(.+?)(?<=\S)~~(?!~)", r"<s>\1</s>", out)
     out = out.replace("<li>[ ] ", "<li>\u2610 ").replace("<li>[x] ", "<li>\u2611 ").replace("<li>[X] ", "<li>\u2611 ")
     out = out.replace("<table>", '<table border="1" cellspacing="0" cellpadding="7" width="100%">')
     return out
+
+
+class RenderWorker(QObject):
+    """Converts Markdown on a background thread so typing never waits for it."""
+
+    done = Signal(int, str, str)
+
+    @Slot(int, str)
+    def render(self, seq: int, text: str):
+        try:
+            html = md_to_html(text)
+        except Exception as err:  # never let a bad document kill the thread
+            html = f"<pre>{htmllib.escape(str(err))}</pre>"
+        self.done.emit(seq, text, html)
 
 
 class Preview(QTextBrowser):
@@ -976,11 +1045,15 @@ class Preview(QTextBrowser):
             self.setViewportMargins(*m)
 
     def show_markdown(self, text: str, t: Theme, base_pt: float) -> bool:
-        """Render the page. Returns False (and does nothing) when the text,
-        theme and size are identical to what is already on screen."""
+        """Render synchronously (used by tools and as a fallback)."""
         key = (text, t.name, round(base_pt, 2))
         if key == self._key:
             return False
+        self.show_html(key, md_to_html(text), t, base_pt)
+        return True
+
+    def show_html(self, key, body: str, t: Theme, base_pt: float):
+        """Put an already converted page on screen, keeping the scroll position."""
         self._key = key
         tokens = theme_tokens(t)
         tokens.update(
@@ -991,10 +1064,9 @@ class Preview(QTextBrowser):
         sb = self.verticalScrollBar()
         keep = sb.value()
         self.setUpdatesEnabled(False)
-        self.setHtml(f"<html><head><style>{css}</style></head><body>{md_to_html(text)}</body></html>")
+        self.setHtml(f"<html><head><style>{css}</style></head><body>{body}</body></html>")
         sb.setValue(keep)
         self.setUpdatesEnabled(True)
-        return True
 
 
 # --------------------------------------------------------------------------- #
@@ -1092,6 +1164,14 @@ class TitleBar(Bar):
             self.logo.setPixmap(pm)
         self.logo.setFixedSize(30, 30)
         self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        wsize = (42, 34)
+        self.b_min = IconButton("min", "Minimise", wsize)
+        self.b_max = IconButton("max", "Maximise", wsize)
+        self.b_close = IconButton("close", "Close", wsize)
+        if IS_MAC:  # macOS keeps window controls on the left, close first
+            for b in (self.b_close, self.b_min, self.b_max):
+                ll.addWidget(b)
+            ll.addSpacing(10)
         self.b_new = IconButton("new", "New  (Ctrl+N)")
         self.b_open = IconButton("open", "Open  (Ctrl+O)")
         self.b_save = IconButton("save", "Save  (Ctrl+S)")
@@ -1117,13 +1197,10 @@ class TitleBar(Bar):
         self.b_menu = IconButton("menu", "Menu")
         for b in (self.b_view, self.b_focus, self.b_theme, self.b_menu):
             rl.addWidget(b)
-        rl.addSpacing(10)
-        wsize = (42, 34)
-        self.b_min = IconButton("min", "Minimise", wsize)
-        self.b_max = IconButton("max", "Maximise", wsize)
-        self.b_close = IconButton("close", "Close", wsize)
-        for b in (self.b_min, self.b_max, self.b_close):
-            rl.addWidget(b)
+        if not IS_MAC:
+            rl.addSpacing(10)
+            for b in (self.b_min, self.b_max, self.b_close):
+                rl.addWidget(b)
 
         lay.addWidget(left, 1)
         lay.addWidget(self.title, 0)
@@ -1215,7 +1292,7 @@ class WaveOverlay(QWidget):
 # Welcome screen: the app name written out by hand, then the page fades in
 # --------------------------------------------------------------------------- #
 HAND_FONTS = [
-    "Segoe Script", "Ink Free", "Lucida Handwriting", "Brush Script MT", "Snell Roundhand",
+    "Dancing Script SemiBold", "Dancing Script", "Segoe Script", "Ink Free", "Lucida Handwriting", "Brush Script MT", "Snell Roundhand",
     "Apple Chancery", "URW Chancery L", "Z003", "Dancing Script", "Comic Neue",
 ]
 
@@ -1411,6 +1488,13 @@ MD_FILTER = "Markdown (*.md *.markdown *.mdown);;Text (*.txt);;All files (*)"
 
 
 class MainWindow(Rounded, QWidget):
+    render_requested = Signal(int, str)
+
+    # Margin around the content that acts as the resize border. Windows gets
+    # native resize edges from WM_NCHITTEST; elsewhere the window manager is
+    # asked to resize via startSystemResize (X11, Wayland and macOS).
+    EDGE = 1 if IS_WIN else 5
+
     def __init__(self, path: str | None = None):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
         self._round_setup()
@@ -1419,6 +1503,7 @@ class MainWindow(Rounded, QWidget):
         self.setMinimumSize(560, 420)
         self.resize(1120, 780)
         self.setAcceptDrops(True)
+        self.setMouseTracking(True)  # cursor feedback on the resize border
 
         self.settings = QSettings(ORG_NAME, APP_NAME)
         self.path: Path | None = None
@@ -1446,13 +1531,15 @@ class MainWindow(Rounded, QWidget):
         self.footer = self._build_footer()
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(1, 1, 1, 1)
+        root.setContentsMargins(*(self.EDGE,) * 4)
         root.setSpacing(0)
         root.addWidget(self.titlebar)
         root.addWidget(self.splitter, 1)
         root.addWidget(self.findbar)
         root.addWidget(self.footer)
 
+        for w in (self.titlebar, self.footer, self.findbar):
+            w.setCursor(Qt.CursorShape.ArrowCursor)
         self.waves = WaveOverlay(self)
         self.splitter.installEventFilter(self)
 
@@ -1467,6 +1554,17 @@ class MainWindow(Rounded, QWidget):
         # readout is coalesced: one update per burst of keys, not per key.
         self.pos_timer = QTimer(self, singleShot=True, interval=45)
         self.pos_timer.timeout.connect(self.update_position)
+
+        # Background Markdown conversion; only the newest request is shown.
+        self._rseq = 0
+        self._html_src: str | None = None
+        self._html = ""
+        self._rthread = QThread(self)
+        self._worker = RenderWorker()
+        self._worker.moveToThread(self._rthread)
+        self.render_requested.connect(self._worker.render)
+        self._worker.done.connect(self._rendered)
+        self._rthread.start()
 
         self.editor.textChanged.connect(self._text_changed)
         self.editor.cursorPositionChanged.connect(self.pos_timer.start)
@@ -1585,8 +1683,6 @@ class MainWindow(Rounded, QWidget):
         lay.addSpacing(22)
         lay.addWidget(self.lbl_pos)
         lay.addSpacing(8)
-        if sys.platform != "win32":
-            lay.addWidget(QSizeGrip(bar))
         return bar
 
     def _act(self, text, fn, key=None) -> QAction:
@@ -1680,7 +1776,7 @@ class MainWindow(Rounded, QWidget):
             self.splitter.setSizes([1, 1])
         b = self.titlebar.b_view
         b.mode = mode
-        b.setToolTip(VIEW_TIPS[mode] + "  (Ctrl+Shift+P)")
+        b.setToolTip(native_keys(VIEW_TIPS[mode] + "  (Ctrl+Shift+P)"))
         b.setChecked(False)
         b.update()
         self.refresh_preview()
@@ -1704,11 +1800,30 @@ class MainWindow(Rounded, QWidget):
             self.pv_timer.setInterval(160 if n < 30_000 else 400 if n < 300_000 else 1000)
             self.pv_timer.start()
 
+    def _preview_pt(self) -> float:
+        return max(9.0, self.editor.font_pt - 1.5)
+
     def refresh_preview(self):
         if self.view_mode == 0:
             return
-        if self.preview.show_markdown(self.editor.toPlainText(), self.theme, max(9.0, self.editor.font_pt - 1.5)):
+        text, pt = self.editor.toPlainText(), self._preview_pt()
+        key = (text, self.theme.name, round(pt, 2))
+        if key == self.preview._key:
+            return
+        if text == self._html_src:  # only the theme or size changed: no conversion
+            self.preview.show_html(key, self._html, self.theme, pt)
             QTimer.singleShot(0, self._sync_scroll)
+            return
+        self._rseq += 1
+        self.render_requested.emit(self._rseq, text)
+
+    def _rendered(self, seq: int, text: str, html: str):
+        self._html_src, self._html = text, html
+        if seq != self._rseq or self.view_mode == 0:
+            return  # a newer request is on its way, or the preview is hidden
+        pt = self._preview_pt()
+        self.preview.show_html((text, self.theme.name, round(pt, 2)), html, self.theme, pt)
+        QTimer.singleShot(0, self._sync_scroll)
 
     def _sync_scroll(self, *_):
         if self.view_mode != 1:
@@ -1905,6 +2020,58 @@ class MainWindow(Rounded, QWidget):
             [("Close", "cancel", True)],
         )
 
+    # ---- resize edges (non-Windows) ----
+    def _edges_at(self, pt: QPoint):
+        if IS_WIN or self.isMaximized() or self.isFullScreen():
+            return None
+        b, w, h = self.EDGE + 3, self.width(), self.height()
+        edges = Qt.Edge(0)
+        if pt.x() < b:
+            edges |= Qt.Edge.LeftEdge
+        elif pt.x() >= w - b:
+            edges |= Qt.Edge.RightEdge
+        if pt.y() < b:
+            edges |= Qt.Edge.TopEdge
+        elif pt.y() >= h - b:
+            edges |= Qt.Edge.BottomEdge
+        return edges if edges != Qt.Edge(0) else None
+
+    _EDGE_CURSORS = {
+        "lr": Qt.CursorShape.SizeHorCursor, "tb": Qt.CursorShape.SizeVerCursor,
+        "tlbr": Qt.CursorShape.SizeFDiagCursor, "trbl": Qt.CursorShape.SizeBDiagCursor,
+    }
+
+    def mouseMoveEvent(self, e):
+        edges = self._edges_at(e.position().toPoint())
+        if edges is None:
+            self.unsetCursor()
+        else:
+            l, r = bool(edges & Qt.Edge.LeftEdge), bool(edges & Qt.Edge.RightEdge)
+            t, b = bool(edges & Qt.Edge.TopEdge), bool(edges & Qt.Edge.BottomEdge)
+            key = "tlbr" if (t and l) or (b and r) else "trbl" if (t and r) or (b and l) else "lr" if (l or r) else "tb"
+            self.setCursor(self._EDGE_CURSORS[key])
+        super().mouseMoveEvent(e)
+
+    def mousePressEvent(self, e):
+        edges = self._edges_at(e.position().toPoint())
+        if e.button() == Qt.MouseButton.LeftButton and edges is not None and self.windowHandle():
+            self.windowHandle().startSystemResize(edges)
+            return
+        super().mousePressEvent(e)
+
+    def leaveEvent(self, e):
+        self.unsetCursor()
+        super().leaveEvent(e)
+
+    def open_external(self, p: Path):
+        """A file handed over by the system (Finder, a second launch...)."""
+        if self.welcome is not None:
+            self.welcome.skip()
+        if p.is_file() and self.maybe_save():
+            self.open_path(p)
+        self.raise_()
+        self.activateWindow()
+
     # ---- drag and drop ----
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
@@ -1923,6 +2090,8 @@ class MainWindow(Rounded, QWidget):
             e.ignore()
             return
         self.settings.setValue("geometry", self.saveGeometry())
+        self._rthread.quit()
+        self._rthread.wait(2000)
         e.accept()
 
     def paintEvent(self, _e):
@@ -1940,7 +2109,7 @@ class MainWindow(Rounded, QWidget):
     def changeEvent(self, e):
         if e.type() == QEvent.Type.WindowStateChange:
             flat = self.isMaximized() or self.isFullScreen()
-            m = 0 if flat else 1
+            m = 0 if flat else self.EDGE
             self.layout().setContentsMargins(m, m, m, m)
             self.titlebar.b_max.kind = "restore" if self.isMaximized() else "max"
             self.titlebar.b_max.setToolTip("Restore" if self.isMaximized() else "Maximise")
@@ -1996,6 +2165,25 @@ class MainWindow(Rounded, QWidget):
         return super().nativeEvent(event_type, message)
 
 
+class App(QApplication):
+    """Receives files opened from Finder (macOS sends a FileOpen event, not argv)."""
+
+    def __init__(self, argv):
+        super().__init__(argv)
+        self.window: MainWindow | None = None
+        self.pending: str | None = None
+
+    def event(self, e):
+        if e.type() == QEvent.Type.FileOpen:
+            path = e.file()
+            if self.window is not None:
+                self.window.open_external(Path(path))
+            else:
+                self.pending = path
+            return True
+        return super().event(e)
+
+
 def main():
     if sys.platform == "win32":
         try:
@@ -2003,17 +2191,23 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RainingCompany.RainingMd")
         except Exception:
             pass
-    app = QApplication(sys.argv)
+    app = App(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
+    app.setApplicationVersion(APP_VERSION)
+    if not IS_WIN:
+        app.setDesktopFileName("raining-md")  # Linux: matches raining-md.desktop (icon, dock)
     app.setStyle("Fusion")
     app.setFont(make_font(UI_FONTS, 10))
     if "--uninstall" in sys.argv:  # registered in Windows Apps & features
         import installer
 
         sys.exit(installer.run(uninstall=True))
-    path = next((a for a in sys.argv[1:] if Path(a).is_file()), None)
+    load_bundled_fonts()
+    app.processEvents()  # lets macOS deliver a FileOpen that launched the app
+    path = next((a for a in sys.argv[1:] if Path(a).is_file()), None) or app.pending
     win = MainWindow(path)
+    app.window = win
     win.show()
     sys.exit(app.exec())
 

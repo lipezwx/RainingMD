@@ -5,3 +5,5 @@ dist/
 dist_installer/
 payload/
 __pycache__/
+.venv-build/
+*.spec

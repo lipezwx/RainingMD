@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+#  Raining Md - macOS build
+#    dist/Raining Md.app                               the app bundle
+#    dist_installer/RainingMd-macOS-<arch>.dmg          drag-to-Applications disk image
+#  Run on a Mac:  packaging/macos/build.sh
+#  Builds for the Mac's own architecture (arm64 on Apple Silicon, x86_64 on Intel).
+#  The app is ad-hoc signed. Without an Apple Developer ID it is not notarised,
+#  so the first launch needs right-click > Open (see README).
+# ---------------------------------------------------------------------------
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+PY="${PYTHON:-python3}"
+ARCH="$(uname -m)"
+VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' main.py)"
+APP="dist/Raining Md.app"
+NAME="RainingMd-macOS-${ARCH}"
+
+if [ -z "${SKIP_VENV:-}" ]; then
+  [ -x .venv-build/bin/python ] || "$PY" -m venv .venv-build
+  # shellcheck disable=SC1091
+  . .venv-build/bin/activate
+  python -m pip install -q --upgrade pip
+  python -m pip install -q -r requirements-build.txt
+fi
+
+rm -rf build dist dist_installer
+echo "=== 1/3  Building the app ==="
+pyinstaller --noconfirm --clean --windowed --name "Raining Md" \
+  --icon assets/icon.icns --add-data "assets:assets" \
+  --osx-bundle-identifier com.rainingcompany.rainingmd \
+  --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtWebEngineCore \
+  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module tkinter \
+  main.py
+
+python packaging/prune.py "$APP"
+
+echo "=== 2/3  Info.plist and signature ==="
+python packaging/macos/plist.py "$APP/Contents/Info.plist" "$VERSION"
+codesign --force --deep --sign - "$APP"
+
+echo "=== 3/3  Building ${NAME}.dmg ==="
+mkdir -p dist_installer build/dmg
+cp -R "$APP" build/dmg/
+ln -s /Applications build/dmg/Applications
+hdiutil create -quiet -volname "Raining Md" -srcfolder build/dmg -ov -format UDZO "dist_installer/${NAME}.dmg"
+
+echo
+echo "Done:"
+ls -lh dist_installer

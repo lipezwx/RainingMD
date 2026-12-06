@@ -2,6 +2,7 @@
     QT_QPA_PLATFORM=offscreen python tools/screenshots.py
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -35,6 +36,9 @@ print("hello, rain")
 
 
 def snap(w, name):
+    end = time.time() + 0.5  # the preview renders on a background thread
+    while time.time() < end:
+        QApplication.processEvents()
     w.repaint()
     QApplication.processEvents()
     w.grab().save(str(OUT / name))
@@ -44,6 +48,7 @@ def snap(w, name):
 def main():
     app = QApplication([])
     app.setStyle("Fusion")
+    ui.load_bundled_fonts()
     app.setFont(ui.make_font(ui.UI_FONTS, 10))
     OUT.mkdir(parents=True, exist_ok=True)
 

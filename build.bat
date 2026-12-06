@@ -36,6 +36,9 @@ pyinstaller --noconfirm --clean --windowed --name RainingMd ^
   main.py
 if errorlevel 1 goto fail
 
+python packaging\prune.py dist\RainingMd
+if errorlevel 1 goto fail
+
 echo.
 echo === 2/3  Packing the payload ===
 python make_payload.py

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Raining Md
+GenericName=Markdown Editor
+Comment=A calm place to write Markdown
+Exec=raining-md %F
+Icon=raining-md
+Terminal=false
+Categories=Office;TextEditor;Utility;
+MimeType=text/markdown;text/x-markdown;
+Keywords=markdown;notes;writing;editor;md;

@@ -8,15 +8,22 @@
 One quiet column of text. Live preview when you want it. Nothing else in the way.</p>
 
 <p align="center">
-  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe"><b>⬇ Download for Windows</b></a>
-  &nbsp;·&nbsp; Free &nbsp;·&nbsp; Open source &nbsp;·&nbsp; No account &nbsp;·&nbsp; Works offline
+  <b>⬇ Download for</b>
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe"><b>Windows</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-arm64.dmg"><b>macOS (Apple Silicon)</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-x86_64.dmg"><b>macOS (Intel)</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.deb"><b>Linux .deb</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.tar.gz"><b>Linux .tar.gz</b></a>
+  <br>Free &nbsp;·&nbsp; Open source &nbsp;·&nbsp; No account &nbsp;·&nbsp; Works offline
 </p>
 
 <p align="center">
   <img src="docs/screenshots/split-dark.png" alt="Raining Md in split view, dark theme" width="860">
 </p>
 
-## Install in three clicks
+## Install
+
+### Windows, in three clicks
 
 1. **[Download `installer.exe`](https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe)** from the latest release.
 2. Double-click it and choose **Install**.
@@ -29,6 +36,33 @@ Want to choose the folder or skip the desktop shortcut? Choose **Customize…** 
 <p align="center">
   <img src="docs/screenshots/setup-welcome.png" alt="Setup welcome screen with Install and Customize buttons" width="620">
 </p>
+
+### macOS (11 Big Sur or later)
+
+1. Download the disk image for your Mac: **[Apple Silicon (M1 and newer)](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-arm64.dmg)** or **[Intel](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-x86_64.dmg)**.
+2. Open it and drag **Raining Md** onto **Applications**.
+3. The first time only: right-click Raining Md in Applications and choose **Open**, then **Open** again.
+   The app is not yet notarised by Apple, so macOS asks once. On macOS 15 and later, use
+   *System Settings → Privacy & Security → Open Anyway* instead.
+
+Raining Md appears in *Open With* for `.md` files in Finder.
+
+### Linux
+
+**Debian, Ubuntu, Mint, Pop!_OS, elementary:** download **[`RainingMd-Linux-x86_64.deb`](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.deb)** and open it,
+or run `sudo apt install ./RainingMd-Linux-x86_64.deb`.
+
+**Any other distribution (Arch, Fedora, openSUSE…):** download **[`RainingMd-Linux-x86_64.tar.gz`](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.tar.gz)**, then
+
+```sh
+tar xzf RainingMd-Linux-x86_64.tar.gz
+./RainingMd-Linux-x86_64/install.sh            # add --default to open .md files with it
+```
+
+It installs for your user only (no `sudo`), adds a menu entry and a `raining-md` command.
+Remove it with `~/.local/share/raining-md/uninstall.sh --uninstall`.
+Needs the `xcb-cursor` library on X11 (`libxcb-cursor0` on Debian/Ubuntu, `xcb-util-cursor` on Arch and Fedora).
+Wayland and X11 both work; rounded corners are anti-aliased when a compositor is running.
 
 ## Why you will like it
 
@@ -75,24 +109,32 @@ run.bat
 ```
 
 Creates a virtual environment, installs the dependencies and starts the app. Needs 64-bit Python 3.13.
-On macOS or Linux: `pip install -r requirements.txt && python main.py`.
+On macOS or Linux: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python main.py`.
 
-## Build the installer yourself
+## Build the installers yourself
 
-```bat
-build.bat
-```
+| System | Command | Output in `dist_installer/` |
+|---|---|---|
+| Windows | `build.bat` | `rainingmd-installer.exe` |
+| macOS | `packaging/macos/build.sh` | `RainingMd-macOS-<arch>.dmg` |
+| Linux | `packaging/linux/build.sh` | `RainingMd-Linux-<arch>.deb` and `.tar.gz` |
 
-Produces `dist_installer\rainingmd-installer.exe`. Pushing a tag such as `v1.1.0` also builds it on GitHub
-and attaches `installer.exe` to the release (see `.github/workflows/release.yml`).
+Each script makes its own virtual environment. `packaging/prune.py` strips the parts of Qt the app never loads
+(Qt Quick, QML, PDF, embedded-display backends), which roughly halves the download.
+
+Pushing a tag such as `v1.2.0` builds all of them on GitHub and attaches them to one release
+(see `.github/workflows/release.yml`). The file names stay the same from release to release, so the
+`releases/latest/download/...` links above and on the website always point to the newest build.
 
 The logo lives in `assets/logo.svg`. After editing it, run `python tools/make_icons.py` to regenerate the PNG and
-Windows icon files, and `python tools/screenshots.py` to refresh the screenshots above.
+Windows and macOS icon files, and `python tools/screenshots.py` to refresh the screenshots above.
 
 ## Built with
 
 PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so everything
-shares one look. Palette: ink `#0D1311` and cream `#F8EFCC`.
+shares one look on Windows, macOS and Linux. Palette: ink `#0D1311` and cream `#F8EFCC`. Bundled fonts:
+[Barlow Semi Condensed](https://github.com/jpt/barlow) and [Dancing Script](https://github.com/googlefonts/DancingScript),
+both under the SIL Open Font License (see `assets/fonts`).
 
 ---
 
