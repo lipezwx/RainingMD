@@ -9,11 +9,11 @@ One quiet column of text. Live preview when you want it. Nothing else in the way
 
 <p align="center">
   <b>⬇ Download for</b>
-  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe"><b>Windows</b></a> ·
-  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-arm64.dmg"><b>macOS (Apple Silicon)</b></a> ·
-  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-x86_64.dmg"><b>macOS (Intel)</b></a> ·
-  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.deb"><b>Linux .deb</b></a> ·
-  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.tar.gz"><b>Linux .tar.gz</b></a>
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-windows-x64.exe"><b>Windows</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-macos-arm64.dmg"><b>macOS (Apple Silicon)</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-macos-x64.dmg"><b>macOS (Intel)</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.deb"><b>Linux .deb</b></a> ·
+  <a href="https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.tar.gz"><b>Linux .tar.gz</b></a>
   <br>Free &nbsp;·&nbsp; Open source &nbsp;·&nbsp; No account &nbsp;·&nbsp; Works offline
 </p>
 
@@ -25,7 +25,7 @@ One quiet column of text. Live preview when you want it. Nothing else in the way
 
 ### Windows, in three clicks
 
-1. **[Download `installer.exe`](https://github.com/lipezwx/RainingMD/releases/latest/download/installer.exe)** from the latest release.
+1. **[Download `rainingmd-installer-windows-x64.exe`](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-windows-x64.exe)** from the latest release.
 2. Double-click it and choose **Install**.
 3. Done. Raining Md opens, and you will find it in the Start menu and on your desktop.
 
@@ -39,7 +39,7 @@ Want to choose the folder or skip the desktop shortcut? Choose **Customize…** 
 
 ### macOS (11 Big Sur or later)
 
-1. Download the disk image for your Mac: **[Apple Silicon (M1 and newer)](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-arm64.dmg)** or **[Intel](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-macOS-x86_64.dmg)**.
+1. Download the disk image for your Mac: **[Apple Silicon (M1 and newer)](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-macos-arm64.dmg)** or **[Intel](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-macos-x64.dmg)**.
 2. Open it and drag **Raining Md** onto **Applications**.
 3. The first time only: right-click Raining Md in Applications and choose **Open**, then **Open** again.
    The app is not yet notarised by Apple, so macOS asks once. On macOS 15 and later, use
@@ -49,14 +49,14 @@ Raining Md appears in *Open With* for `.md` files in Finder.
 
 ### Linux
 
-**Debian, Ubuntu, Mint, Pop!_OS, elementary:** download **[`RainingMd-Linux-x86_64.deb`](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.deb)** and open it,
-or run `sudo apt install ./RainingMd-Linux-x86_64.deb`.
+**Debian, Ubuntu, Mint, Pop!_OS, elementary:** download **[`rainingmd-installer-linux-x64.deb`](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.deb)** and open it,
+or run `sudo apt install ./rainingmd-installer-linux-x64.deb`.
 
-**Any other distribution (Arch, Fedora, openSUSE…):** download **[`RainingMd-Linux-x86_64.tar.gz`](https://github.com/lipezwx/RainingMD/releases/latest/download/RainingMd-Linux-x86_64.tar.gz)**, then
+**Any other distribution (Arch, Fedora, openSUSE…):** download **[`rainingmd-installer-linux-x64.tar.gz`](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.tar.gz)**, then
 
 ```sh
-tar xzf RainingMd-Linux-x86_64.tar.gz
-./RainingMd-Linux-x86_64/install.sh            # add --default to open .md files with it
+tar xzf rainingmd-installer-linux-x64.tar.gz
+./rainingmd-installer-linux-x64/install.sh            # add --default to open .md files with it
 ```
 
 It installs for your user only (no `sudo`), adds a menu entry and a `raining-md` command.
@@ -116,8 +116,8 @@ On macOS or Linux: `python3 -m venv .venv && . .venv/bin/activate && pip install
 | System | Command | Output in `dist_installer/` |
 |---|---|---|
 | Windows | `build.bat` | `rainingmd-installer.exe` |
-| macOS | `packaging/macos/build.sh` | `RainingMd-macOS-<arch>.dmg` |
-| Linux | `packaging/linux/build.sh` | `RainingMd-Linux-<arch>.deb` and `.tar.gz` |
+| macOS | `packaging/macos/build.sh` | `rainingmd-installer-macos-<arch>.dmg` |
+| Linux | `packaging/linux/build.sh` | `rainingmd-installer-linux-<arch>.deb` and `.tar.gz` |
 
 Each script makes its own virtual environment. `packaging/prune.py` strips the parts of Qt the app never loads
 (Qt Quick, QML, PDF, embedded-display backends), which roughly halves the download.
