@@ -50,6 +50,13 @@ def main():
     w = ui.MainWindow()
     w.resize(1120, 720)
     w.show()
+    if w.welcome is not None:  # freeze the welcome animation mid-flourish, then skip it
+        w.welcome.anim.pause()
+        w.welcome.anim.setCurrentTime(2700)
+        snap(w, "welcome.png")
+        w.welcome.anim.setCurrentTime(w.welcome.TOTAL)
+        w.welcome.anim.resume()
+        QApplication.processEvents()
     w.editor.setPlainText(SAMPLE)
     for theme, mode, fname in ((ui.DARK, 0, "editor-dark.png"), (ui.DARK, 1, "split-dark.png"), (ui.LIGHT, 1, "split-light.png")):
         w.apply_theme(theme)
