@@ -1,4 +1,5 @@
-"""Render assets/logo.svg into logo.png (512), icon.png (256) and a multi-size icon.ico.
+"""Render assets/logo.svg into logo.png (512), icon.png (256), a multi-size icon.ico
+(Windows) and icon.icns (macOS).
 
 Run from the repo root:  python tools/make_icons.py
 Needs PySide6 and Pillow.
@@ -30,4 +31,5 @@ if __name__ == "__main__":
     render(256).save(str(ASSETS / "icon.png"))
     big = Image.open(ASSETS / "icon.png").convert("RGBA")
     big.save(ASSETS / "icon.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    Image.open(ASSETS / "logo.png").convert("RGBA").save(ASSETS / "icon.icns")
     print("icons written")

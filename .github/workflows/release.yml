@@ -1,5 +1,7 @@
-name: Build installer
+name: Build installers
 
+# Push a tag such as v1.2.0 to build every installer and publish a release.
+# "Run workflow" (manual) builds them as downloadable artifacts only.
 on:
   push:
     tags: ["v*"]
@@ -9,7 +11,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,11 +31,66 @@ jobs:
         run: Copy-Item dist_installer\rainingmd-installer.exe dist_installer\installer.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: installer
+          name: windows
           path: dist_installer/installer.exe
+
+  linux:
+    # The oldest supported Ubuntu keeps the glibc requirement low, so the
+    # build also runs on older and non-Debian distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+      - name: Qt runtime libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libxcb-cursor0 libxkbcommon-x11-0 libegl1
+      - name: Build .tar.gz and .deb
+        run: bash packaging/linux/build.sh
+      - name: Smoke test (the app starts and stays up)
+        run: |
+          QT_QPA_PLATFORM=offscreen timeout 8 dist/RainingMd/RainingMd || code=$?
+          [ "${code:-124}" = "124" ] || { echo "app exited with $code"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist_installer/*
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel]   # Apple Silicon and Intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+      - name: Build .app and .dmg
+        run: bash packaging/macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.runner }}
+          path: dist_installer/*.dmg
+
+  release:
+    # Publish even if one Mac flavour fails, as long as Windows and Linux built.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: ls -lh out
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist_installer/installer.exe
+          files: out/*
           generate_release_notes: true
