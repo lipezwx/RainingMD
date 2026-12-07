@@ -1,11 +1,19 @@
 name: Build installers
 
-# Push a tag such as v1.2.0 to build every installer and publish a release.
+# Push a tag such as v1.2.0 (or 1.2.0), or publish a release on GitHub, to build
+# every installer and attach it to that release.
 # "Run workflow" (manual) builds them as downloadable artifacts only.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "[0-9]*"]
+  release:
+    types: [published]
   workflow_dispatch:
+
+# Publishing a release from the GitHub page also creates its tag; build once.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
