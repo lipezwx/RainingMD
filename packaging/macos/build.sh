@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------------------
 #  Raining Md - macOS build
 #    dist/Raining Md.app                               the app bundle
-#    dist_installer/RainingMd-macOS-<arch>.dmg          drag-to-Applications disk image
+#    dist_installer/rainingmd-installer-macos-<arch>.dmg          drag-to-Applications disk image
 #  Run on a Mac:  packaging/macos/build.sh
 #  Builds for the Mac's own architecture (arm64 on Apple Silicon, x86_64 on Intel).
 #  The app is ad-hoc signed. Without an Apple Developer ID it is not notarised,
@@ -15,7 +15,8 @@ PY="${PYTHON:-python3}"
 ARCH="$(uname -m)"
 VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' main.py)"
 APP="dist/Raining Md.app"
-NAME="RainingMd-macOS-${ARCH}"
+ARCH_TAG="${ARCH/x86_64/x64}"
+NAME="rainingmd-installer-macos-${ARCH_TAG}"
 
 if [ -z "${SKIP_VENV:-}" ]; then
   [ -x .venv-build/bin/python ] || "$PY" -m venv .venv-build

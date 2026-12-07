@@ -2,8 +2,8 @@
 # ---------------------------------------------------------------------------
 #  Raining Md - Linux build
 #    dist/RainingMd/                              the app (PyInstaller onedir)
-#    dist_installer/RainingMd-Linux-<arch>.tar.gz  any distro: unpack, ./install.sh
-#    dist_installer/RainingMd-Linux-<arch>.deb     Debian, Ubuntu, Mint, Pop!_OS...
+#    dist_installer/rainingmd-installer-linux-<arch>.tar.gz  any distro: unpack, ./install.sh
+#    dist_installer/rainingmd-installer-linux-<arch>.deb     Debian, Ubuntu, Mint, Pop!_OS...
 #  Run from anywhere:  packaging/linux/build.sh
 #  Needs Python 3.11+ with venv; dpkg-deb is optional (skips the .deb without it).
 # ---------------------------------------------------------------------------
@@ -13,7 +13,8 @@ cd "$ROOT"
 PY="${PYTHON:-python3}"
 ARCH="$(uname -m)"
 VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' main.py)"
-NAME="RainingMd-Linux-${ARCH}"
+ARCH_TAG="${ARCH/x86_64/x64}"; ARCH_TAG="${ARCH_TAG/aarch64/arm64}"
+NAME="rainingmd-installer-linux-${ARCH_TAG}"
 
 if [ -z "${SKIP_VENV:-}" ]; then
   [ -x .venv-build/bin/python ] || "$PY" -m venv .venv-build

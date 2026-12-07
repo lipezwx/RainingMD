@@ -68,7 +68,7 @@ from PySide6.QtWidgets import (
 
 APP_NAME = "Raining Md"
 ORG_NAME = "Raining Company"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.1.0"
 
 # --------------------------------------------------------------------------- #
 # Palette: sampled from the Raining Company logo. Everything else is a mix of
