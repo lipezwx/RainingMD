@@ -53,14 +53,16 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
 
     w = ui.MainWindow()
+    w.session.clear_draft()
     w.resize(1120, 720)
     w.show()
     if w.welcome is not None:  # freeze the welcome animation mid-flourish, then skip it
         w.welcome.anim.pause()
         w.welcome.anim.setCurrentTime(2700)
         snap(w, "welcome.png")
-        w.welcome.anim.setCurrentTime(w.welcome.TOTAL)
-        w.welcome.anim.resume()
+        wel = w.welcome
+        wel.anim.resume()
+        wel.anim.setCurrentTime(wel.TOTAL)
         QApplication.processEvents()
     w.editor.setPlainText(SAMPLE)
     for theme, mode, fname in ((ui.DARK, 0, "editor-dark.png"), (ui.DARK, 1, "split-dark.png"), (ui.LIGHT, 1, "split-light.png")):
@@ -76,6 +78,17 @@ def main():
     w.editor.setTextCursor(c)
     w.set_focus_mode(True)
     snap(w, "focus-mode.png")
+    w.set_focus_mode(False)
+    w._ready = False  # no toasts or slides in the remaining shots
+    w.set_view(1)
+    w.apply_theme(ui.DARK)
+    w._ready = True
+    w.notify("Saved notes.md")
+    w.toast._t = 1.0
+    w.toast._place()
+    snap(w, "toast.png")
+    w.toast.hide()
+    w.editor.document().setModified(False)
     w.close()
 
     app.setStyleSheet(ui.QSS.substitute(ui.theme_tokens(ui.DARK)) + __import__("string").Template(installer.EXTRA_QSS).substitute(ui.theme_tokens(ui.DARK)))
