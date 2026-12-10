@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something that would make writing calmer or easier
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: Describe the moment while writing when you missed this.
+    validations:
+      required: true

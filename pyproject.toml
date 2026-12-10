@@ -1,0 +1,30 @@
+[project]
+name = "raining-md"
+version = "1.2.0"
+description = "A calm, distraction-free Markdown editor for Windows, macOS and Linux"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.8", "Markdown>=3.6"]
+keywords = ["markdown", "editor", "writing", "distraction-free", "qt", "pyside6"]
+
+[project.urls]
+Homepage = "https://github.com/lipezwx/RainingMD"
+Issues = "https://github.com/lipezwx/RainingMD/issues"
+
+[project.gui-scripts]
+raining-md = "rainingmd.app:main"
+
+[tool.setuptools]
+packages = ["rainingmd"]
+
+[tool.ruff]
+line-length = 180
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["B905", "F403", "F405", "E731", "E741", "B023", "B008", "E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
