@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: what GNOME Software, KDE Discover and Flathub show. -->
+<component type="desktop-application">
+  <id>io.github.lipezwx.RainingMD</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Raining Md</name>
+  <summary>A calm place to write Markdown</summary>
+  <developer id="io.github.lipezwx">
+    <name>Raining Company</name>
+  </developer>
+  <description>
+    <p>Raining Md is a quiet, distraction-free Markdown editor. One centred column of text, a live preview when you want it, and nothing else in the way.</p>
+    <ul>
+      <li>Focus mode: only the paragraph you are writing stays lit</li>
+      <li>Editor, split view or full-page preview</li>
+      <li>Outline to jump between headings</li>
+      <li>Unsaved writing is kept safe and recovered after a crash</li>
+      <li>Export to a styled HTML page or a clean PDF</li>
+      <li>Warm dark and light themes</li>
+      <li>Private: works offline, no account, nothing uploaded</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">raining-md.desktop</launchable>
+  <icon type="stock">raining-md</icon>
+  <url type="homepage">https://github.com/lipezwx/RainingMD</url>
+  <url type="bugtracker">https://github.com/lipezwx/RainingMD/issues</url>
+  <url type="vcs-browser">https://github.com/lipezwx/RainingMD</url>
+  <categories>
+    <category>Office</category>
+    <category>TextEditor</category>
+  </categories>
+  <keywords>
+    <keyword>markdown</keyword>
+    <keyword>writing</keyword>
+    <keyword>notes</keyword>
+    <keyword>distraction-free</keyword>
+    <keyword>focus</keyword>
+  </keywords>
+  <provides>
+    <binary>raining-md</binary>
+    <mediatype>text/markdown</mediatype>
+  </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Split view in the dark theme</caption>
+      <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/split-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Focus mode</caption>
+      <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/focus-mode.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Light theme</caption>
+      <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/split-light.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <branding>
+    <color type="primary" scheme_preference="light">#F8EFCC</color>
+    <color type="primary" scheme_preference="dark">#0D1311</color>
+  </branding>
+  <releases>
+    <release version="1.2.0" date="2026-12-10">
+      <description>
+        <p>New icon and brand, outline, recent files, crash-safe drafts, smoother preview on long documents, quiet animations, and smaller downloads.</p>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-07"/>
+  </releases>
+</component>
