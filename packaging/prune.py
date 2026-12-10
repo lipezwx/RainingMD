@@ -14,11 +14,16 @@ from pathlib import Path
 
 DROP = re.compile(
     r"(virtualkeyboard|Qt6?Quick|Qt6?Qml|Qt6?Pdf|^(lib)?qpdf\.|Qt6?EglFs|egldeviceintegrations"
-    r"|^(lib)?q(eglfs|linuxfb|vnc|minimalegl|vkkhrdisplay)\.|Qt6?VirtualKeyboard|Qt6?Lottie|Qt6?ShaderTools)",
+    r"|^(lib)?q(eglfs|linuxfb|vnc|minimalegl|vkkhrdisplay)\.|Qt6?VirtualKeyboard|Qt6?Lottie|Qt6?ShaderTools"
+    # software OpenGL and the shader compiler are only for Qt Quick / OpenGL widgets
+    r"|^opengl32sw\.dll$|^d3dcompiler_\d+\.dll$"
+    # networking: the editor never opens a socket
+    r"|Qt6?Network|^QtNetwork\.|^(lib)?q(openssl|schannel|cert|securetransport)backend|networkinformation"
+    r"|^(lib)?q(networklistmanager|glib|netlink|android)\w*\.)",
     re.IGNORECASE,
 )
 KEEP_TRANSLATIONS = re.compile(r"^qtbase_", re.IGNORECASE)
-JUNK_MODULES = ("PIL", "chardet", "charset_normalizer", "numpy", "tkinter")
+JUNK_MODULES = ("PIL", "chardet", "charset_normalizer", "numpy", "numpy.libs", "pillow.libs", "yaml", "tkinter", "cryptography")
 
 
 def size(p: Path) -> int:

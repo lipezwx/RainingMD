@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 PY="${PYTHON:-python3}"
 ARCH="$(uname -m)"
-VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' main.py)"
+VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' rainingmd/__init__.py)"
 APP="dist/Raining Md.app"
 ARCH_TAG="${ARCH/x86_64/x64}"
 NAME="rainingmd-installer-macos-${ARCH_TAG}"
@@ -32,7 +32,8 @@ pyinstaller --noconfirm --clean --windowed --name "Raining Md" \
   --icon assets/icon.icns --add-data "assets:assets" \
   --osx-bundle-identifier com.rainingcompany.rainingmd \
   --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtWebEngineCore \
-  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module tkinter \
+  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module tkinter --exclude-module PySide6.QtNetwork \
+  --exclude-module numpy --exclude-module PIL --exclude-module yaml --optimize 2 \
   main.py
 
 python packaging/prune.py "$APP"
