@@ -34,6 +34,18 @@ jobs:
         env:
           PYTHON_SPEC: -3.13-64
         run: build.bat
+      - name: Smoke test (payload unpacks, app and installer start and stay up)
+        shell: pwsh
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('payload/payload.zip'); print(z.infolist()[0].compress_type, len(z.namelist()), 'files'); z.extractall('smoke'); print('payload OK')"
+          foreach ($exe in @("smoke\RainingMd.exe", "dist_installer\rainingmd-installer.exe")) {
+            $p = Start-Process -FilePath $exe -PassThru
+            Start-Sleep -Seconds 12
+            if ($p.HasExited) { Write-Error "$exe exited early with code $($p.ExitCode)"; exit 1 }
+            Stop-Process -Id $p.Id -Force
+            Write-Host "$exe started and stayed up"
+          }
+          "{0:N1} MB installer" -f ((Get-Item dist_installer\rainingmd-installer.exe).Length / 1MB)
       - name: Name the asset
         shell: pwsh
         run: Copy-Item dist_installer\rainingmd-installer.exe dist_installer\rainingmd-installer-windows-x64.exe
