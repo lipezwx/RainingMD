@@ -104,13 +104,25 @@ jobs:
     needs: [windows, linux, macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the tags, to know which versions were already released
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
       - run: ls -lh out
+      - name: Release notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh release list --limit 100 --json tagName --jq '.[].tagName' || true)
+          python3 tools/release_notes.py "${GITHUB_REF_NAME}" $released > notes.md
+          cat notes.md
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
+          name: Raining Md ${{ github.ref_name }}
+          body_path: notes.md
           files: out/*
           generate_release_notes: true
