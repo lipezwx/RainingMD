@@ -37,28 +37,41 @@ class Theme:
         self.dim = mix(bg, fg, 0.30)    # unfocused text in focus mode
         self.muted = mix(bg, fg, 0.50)  # markup characters, hints
         self.soft = mix(bg, fg, 0.74)   # idle icons, secondary text
+        # ==highlighted== text: a warm honey wash, the one colour that is not
+        # ink or cream, so a highlight reads as a highlight in both themes
+        self.mark = mix(bg, HONEY, 0.42 if bg.lightness() < 128 else 0.62)
+        # the floating bar and dialogs sit on a slightly lifted surface
+        self.raised = mix(bg, fg, 0.07)
+        self.shadow = QColor(0, 0, 0, 120 if bg.lightness() < 128 else 46)
 
 
+HONEY = QColor("#E6B84F")
 DARK = Theme("dark", INK, CREAM)
 LIGHT = Theme("light", CREAM, INK)
 
 IS_MAC = sys.platform == "darwin"
 IS_WIN = sys.platform == "win32"
 
-# Each list runs Windows -> macOS -> Linux. The display and handwriting faces
-# ship in assets/fonts (SIL OFL), so headings and the welcome screen look the
-# same on every system even where Bahnschrift or Segoe Script are missing.
+# The faces ship in assets/fonts (SIL OFL), so the app looks the same on every
+# system; the rest of each list is only a fallback if a file is missing.
+#   Inter               the interface: labels, menus, buttons, the title
+#   iA Writer Quattro   the writing page: a calm, slightly wide face made for drafts
+#   Literata            the reading page: preview, export and headings
+#   iA Writer Mono      code
 UI_FONTS = [
-    "Segoe UI Variable Text", "Segoe UI", ".AppleSystemUIFont", "SF Pro Text", "Helvetica Neue",
-    "Inter", "Cantarell", "Noto Sans", "Ubuntu", "DejaVu Sans", "Arial",
+    "Inter", "Segoe UI Variable Text", "Segoe UI", ".AppleSystemUIFont", "SF Pro Text", "Helvetica Neue",
+    "Cantarell", "Noto Sans", "Ubuntu", "DejaVu Sans", "Arial",
 ]
-DISPLAY_FONTS = [
-    "Bahnschrift SemiBold Condensed", "Bahnschrift", "Barlow Semi Condensed SemiBold", "Barlow Semi Condensed",
-    "Avenir Next Condensed", "Segoe UI Semibold", "Arial Narrow",
+WRITE_FONTS = [
+    "iA Writer Quattro S", "iA Writer Quattro V", "IBM Plex Sans", "Segoe UI", "Helvetica Neue", "Noto Sans", "DejaVu Sans",
 ]
+READ_FONTS = [
+    "Literata", "Charter", "Georgia", "Iowan Old Style", "Noto Serif", "DejaVu Serif", "Times New Roman",
+]
+DISPLAY_FONTS = READ_FONTS
 MONO_FONTS = [
-    "Cascadia Mono", "Cascadia Code", "Consolas", "SF Mono", "Menlo", "JetBrains Mono", "Fira Code",
-    "Noto Sans Mono", "Ubuntu Mono", "DejaVu Sans Mono", "Courier New",
+    "iA Writer Mono S", "Cascadia Mono", "Consolas", "SF Mono", "Menlo", "JetBrains Mono",
+    "Noto Sans Mono", "DejaVu Sans Mono", "Courier New",
 ]
 
 
@@ -81,9 +94,13 @@ def native_keys(text: str) -> str:
     return text
 
 
-def make_font(families, size=10.0, weight=None, italic=False) -> QFont:
+def make_font(families, size=10.0, weight=None, italic=False, style: str = "") -> QFont:
+    """style picks a face by name ("Regular", "Bold"...), for families whose
+    files don't declare distinct weights (iA Writer's Bold says 400)."""
     f = QFont()
     f.setFamilies(list(families))
+    if style:
+        f.setStyleName(style)
     f.setPointSizeF(size)
     if weight is not None:
         f.setWeight(weight)
@@ -129,67 +146,71 @@ def ease_in_out(t: float) -> float:
 # --------------------------------------------------------------------------- #
 QSS = Template(
     """
-QToolTip { background:$panel; color:$fg; border:1px solid $line; padding:5px 9px; }
+QToolTip { background:$raised; color:$fg; border:1px solid $line; padding:6px 10px; font-size:9pt; }
 QLabel { color:$fg; background:transparent; }
-QLabel#stat { color:$muted; }
+QLabel#stat { color:$muted; font-size:9pt; }
 QPlainTextEdit, QTextBrowser { background:$bg; color:$fg; border:none;
-    selection-background-color:$fg; selection-color:$bg; }
-QLineEdit { background:$panel; color:$fg; border:1px solid $line; border-radius:8px;
-    padding:6px 11px; selection-background-color:$fg; selection-color:$bg; }
-QLineEdit:focus { border:1px solid $muted; }
+    selection-background-color:$selection; selection-color:$fg; }
+QLineEdit { background:$panel; color:$fg; border:1px solid transparent; border-radius:10px;
+    padding:7px 12px; selection-background-color:$selection; selection-color:$fg; }
+QLineEdit:focus { border:1px solid $line; background:$bg; }
 QSplitter::handle { background:$line; }
 QSizeGrip { background:transparent; }
-QScrollBar:vertical { background:transparent; width:14px; margin:0; }
-QScrollBar::handle:vertical { background:$line; border-radius:4px; min-height:40px; margin:2px 4px; }
+QScrollBar:vertical { background:transparent; width:12px; margin:0; }
+QScrollBar::handle:vertical { background:$line; border-radius:3px; min-height:40px; margin:3px 3px 3px 3px; }
 QScrollBar::handle:vertical:hover { background:$muted; }
-QScrollBar:horizontal { background:transparent; height:14px; margin:0; }
-QScrollBar::handle:horizontal { background:$line; border-radius:4px; min-width:40px; margin:4px 2px; }
+QScrollBar:horizontal { background:transparent; height:12px; margin:0; }
+QScrollBar::handle:horizontal { background:$line; border-radius:3px; min-width:40px; margin:3px; }
 QScrollBar::handle:horizontal:hover { background:$muted; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
 QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
-QMenu { background:$panel; color:$fg; border:1px solid $line; border-radius:10px; padding:6px; }
-QMenu::item { padding:8px 36px 8px 16px; border-radius:6px; margin:1px 0; }
-QMenu::item:selected { background:$fg; color:$bg; }
-QMenu::separator { height:1px; background:$line; margin:6px 8px; }
-QPushButton { font-size:10pt; border-radius:8px; padding:8px 18px; }
-QPushButton#primary { background:$fg; color:$bg; border:1px solid $fg; font-weight:600; }
-QPushButton#primary:hover { background:$soft; border-color:$soft; }
-QPushButton#ghost { background:transparent; color:$fg; border:1px solid $line; }
-QPushButton#ghost:hover { background:$hover; }
+QMenu { background:$raised; color:$fg; border:1px solid $line; border-radius:14px; padding:7px; font-size:10pt; }
+QMenu::item { padding:8px 40px 8px 14px; border-radius:8px; margin:1px 0; }
+QMenu::item:selected { background:$hover; color:$fg; }
+QMenu::item:disabled { color:$muted; }
+QMenu::separator { height:1px; background:$line; margin:6px 10px; }
+QPushButton { font-size:10pt; font-weight:500; border-radius:10px; padding:9px 20px; min-width:64px; }
+QPushButton#primary { background:$fg; color:$bg; border:none; }
+QPushButton#primary:hover { background:$soft; }
+QPushButton#ghost { background:$panel2; color:$fg; border:none; }
+QPushButton#ghost:hover { background:$press; }
 """
 )
 
 PREVIEW_CSS = Template(
     """
-body { color:$fg; font-family:$ui; font-size:${body}pt; }
-p { margin:0 0 14px 0; line-height:168%; }
+body { color:$fg; font-family:$read; font-size:${body}pt; }
+p { margin:0 0 14px 0; line-height:150%; }
 h1,h2,h3,h4,h5,h6 { font-family:$display; font-weight:600; color:$fg; }
 h1 { font-size:${h1}pt; margin:6px 0 16px 0; }
 h2 { font-size:${h2}pt; margin:30px 0 10px 0; }
 h3 { font-size:${h3}pt; margin:22px 0 8px 0; }
 h4,h5,h6 { font-size:${body}pt; margin:18px 0 6px 0; }
 a { color:$fg; text-decoration:underline; }
-code { font-family:$mono; background-color:$panel2; color:$fg; }
-pre { font-family:$mono; background-color:$panel; color:$fg; margin:6px 0 18px 0; }
-blockquote { color:$soft; margin:8px 0 16px 20px; }
-li { margin-bottom:5px; line-height:160%; }
+code { font-family:$mono; font-size:${code}pt; background-color:$panel2; color:$fg; }
+pre { font-family:$mono; font-size:${code}pt; background-color:$panel; color:$fg; margin:6px 0 18px 0; }
+blockquote { color:$soft; font-style:italic; margin:8px 0 16px 20px; }
+span.mark { background-color:$mark; color:$fg; }
+li { margin-bottom:4px; line-height:145%; }
 table { border-color:$line; border-style:solid; }
-th { background-color:$panel; font-weight:600; }
+th { background-color:$panel; font-family:$ui; font-weight:600; }
+td { font-family:$ui; }
 """
 )
 
 EXPORT_CSS = Template(
     """
-body{margin:0;background:$bg;color:$fg;font:17px/1.7 'Segoe UI',system-ui,sans-serif}
+body{margin:0;background:$bg;color:$fg;font:18px/1.7 Literata,Charter,Georgia,'Iowan Old Style',serif}
 main{max-width:720px;margin:0 auto;padding:64px 24px 96px}
-h1,h2,h3{font-family:Bahnschrift,'Segoe UI',sans-serif;line-height:1.15;font-weight:600}
+h1,h2,h3{line-height:1.2;font-weight:600}
 h1{font-size:2.4em;margin:0 0 .6em} h2{margin:1.8em 0 .5em} h3{margin:1.5em 0 .4em}
 a{color:$fg}
-code,pre{background:$panel2;font-family:'Cascadia Mono',Consolas,monospace;border-radius:6px;font-size:.9em}
+code,pre{background:$panel2;font-family:'iA Writer Mono S','Cascadia Mono',Consolas,monospace;border-radius:6px;font-size:.85em}
 code{padding:.1em .35em} pre{padding:16px;overflow:auto} pre code{padding:0;background:none}
 blockquote{margin:1.2em 0;padding-left:18px;border-left:3px solid $fg;color:$soft}
-table{border-collapse:collapse} td,th{border:1px solid $line;padding:8px 12px}
+table{border-collapse:collapse;font:15px/1.5 Inter,system-ui,sans-serif} td,th{border:1px solid $line;padding:8px 12px}
+mark,.mark{background:$mark;color:inherit;padding:0 .12em;border-radius:3px}
 hr{border:0;border-top:1px solid $line;margin:2em 0}
 img{max-width:100%}
 """
@@ -197,7 +218,9 @@ img{max-width:100%}
 
 
 def theme_tokens(t: Theme) -> dict:
-    return {k: getattr(t, k).name() for k in ("bg", "fg", "panel", "panel2", "hover", "press", "line", "dim", "muted", "soft")}
+    out = {k: getattr(t, k).name() for k in ("bg", "fg", "panel", "panel2", "hover", "press", "line", "dim", "muted", "soft", "mark", "raised")}
+    out["selection"] = mix(t.bg, t.fg, 0.24).name()
+    return out
 
 
 @functools.lru_cache(maxsize=1)
@@ -217,4 +240,11 @@ def brand_path() -> QPainterPath:
     face.addEllipse(QPointF(226, 314), 11, 17)
     face.addEllipse(QPointF(286, 314), 11, 17)
     face.addPolygon(QPolygonF([QPointF(246, 342), QPointF(266, 342), QPointF(256, 353)]))
-    return drop.subtracted(cat).united(face)
+    from PySide6.QtGui import QTransform
+
+    # The drop is drawn 84..498 high; scale it to 86% and centre it, a few units
+    # low because the round bulb carries the weight (same as assets/logo.svg).
+    return QTransform().translate(256, 262).scale(MARK_SCALE, MARK_SCALE).translate(-256, -291).map(drop.subtracted(cat).united(face))
+
+
+MARK_SCALE = 0.86

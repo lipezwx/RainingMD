@@ -25,6 +25,7 @@ class MdHighlighter(QSyntaxHighlighter):
     RE_LINK = re.compile(r"!?\[([^\]\n]*)\]\(([^)\n]*)\)")
     RE_URL = re.compile(r"https?://[^\s)>\]]+")
     RE_CODE = re.compile(r"`[^`\n]+`")
+    RE_MARK = re.compile(r"==(?=\S)(.+?)(?<=\S)==")
 
     def __init__(self, doc):
         super().__init__(doc)
@@ -40,6 +41,9 @@ class MdHighlighter(QSyntaxHighlighter):
             if bold:
                 f.setFontWeight(700)
             f.setFontItalic(italic)
+            # iA Writer's files all say weight 400, so faces are picked by name
+            if bold or italic:
+                f.setFontStyleName("Bold Italic" if bold and italic else "Bold" if bold else "Italic")
             f.setFontStrikeOut(strike)
             f.setFontUnderline(underline)
             return f
@@ -55,6 +59,7 @@ class MdHighlighter(QSyntaxHighlighter):
         self.f_list = fmt(t.muted, bold=True)
         self.f_code = fmt(t.fg, bg=t.panel2)
         self.f_fence = fmt(t.soft, bg=t.panel)
+        self.f_mark = fmt(t.fg, bg=t.mark)
         self.rehighlight()
 
     RE_ASTRAL = re.compile("[\U00010000-\U0010FFFF]")
@@ -125,6 +130,11 @@ class MdHighlighter(QSyntaxHighlighter):
             for m in self.RE_LINK.finditer(text):
                 put(m.start(), m.end(), self.f_url)
                 put(m.start(1), m.end(1), self.f_link)
+        if "==" in text:
+            for m in self.RE_MARK.finditer(text):
+                put(m.start(), m.end(), self.f_mark)
+                put(m.start(), m.start() + 2, self.f_marker)
+                put(m.end() - 2, m.end(), self.f_marker)
         if "`" in text:
             for m in self.RE_CODE.finditer(text):
                 put(m.start(), m.end(), self.f_code)
@@ -144,6 +154,7 @@ class MdEdit(QPlainTextEdit):
         self.theme = DARK
         self.focus_mode = False
         self.font_pt = 13.5
+        self.bottom_pad = 0  # room kept free under the text for the floating bar
         self._col = 0.0
         self._margins = None
         self._focus_key = None
@@ -160,11 +171,12 @@ class MdEdit(QPlainTextEdit):
     # ---- appearance ----
     def set_font_pt(self, pt: float):
         self.font_pt = pt
-        f = make_font(MONO_FONTS, pt)
+        f = make_font(WRITE_FONTS, pt, style="Regular")
         self.setFont(f)
         fm = QFontMetricsF(f)
         self.setTabStopDistance(4 * fm.horizontalAdvance(" "))
-        self._col = fm.horizontalAdvance("0") * 78
+        # a comfortable measure: about 66 characters of running text
+        self._col = fm.averageCharWidth() * 66
         self._relayout()
 
     def apply_theme(self, t: Theme):
@@ -173,8 +185,8 @@ class MdEdit(QPlainTextEdit):
         for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
             pal.setColor(group, QPalette.ColorRole.Base, t.bg)
             pal.setColor(group, QPalette.ColorRole.Text, t.fg)
-            pal.setColor(group, QPalette.ColorRole.Highlight, t.fg)
-            pal.setColor(group, QPalette.ColorRole.HighlightedText, t.bg)
+            pal.setColor(group, QPalette.ColorRole.Highlight, mix(t.bg, t.fg, 0.24))
+            pal.setColor(group, QPalette.ColorRole.HighlightedText, t.fg)
             pal.setColor(group, QPalette.ColorRole.PlaceholderText, t.muted)
         self.setPalette(pal)
         self.highlighter.set_theme(t)
@@ -182,14 +194,18 @@ class MdEdit(QPlainTextEdit):
 
     def _relayout(self):
         side = max(28, int((self.width() - self._col) / 2))
-        vert = 40 if self.height() > 360 else 16
-        m = (side, vert, side, vert)
+        vert = 44 if self.height() > 360 else 16
+        m = (side, vert, side, vert + self.bottom_pad)
         if m != self._margins:  # avoid a full relayout when nothing moved
             self._margins = m
             self.setViewportMargins(*m)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self._relayout()
+
+    def set_bottom_pad(self, px: int):
+        self.bottom_pad = px
         self._relayout()
 
     # ---- focus mode and typewriter scrolling ----
@@ -407,9 +423,9 @@ class FindBar(Bar):
         self.edit.setMaximumWidth(360)
         self.info = QLabel("")
         self.info.setObjectName("stat")
-        self.b_prev = IconButton("up", "Previous match", (30, 30))
-        self.b_next = IconButton("down", "Next match (Enter)", (30, 30))
-        self.b_close = IconButton("close", "Close (Esc)", (30, 30))
+        self.b_prev = IconButton("up", "Previous match", (32, 32), icon_px=17)
+        self.b_next = IconButton("down", "Next match (Enter)", (32, 32), icon_px=17)
+        self.b_close = IconButton("dismiss", "Close (Esc)", (32, 32), icon_px=17)
         lay.addWidget(self.edit, 1)
         lay.addWidget(self.b_prev)
         lay.addWidget(self.b_next)

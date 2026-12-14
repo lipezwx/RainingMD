@@ -38,15 +38,20 @@ Raining Md is a small native Qt app that runs the same on Windows, macOS and Lin
 |---|---|
 | **Focus mode** | Only the paragraph you are writing stays lit; the page keeps your line in the middle of the screen. |
 | **Live preview** | Editor, split view or full page (`Ctrl+Shift+P`). The page is built on a background thread, so typing never waits for it. |
+| **Highlight** | Wrap words in `==` (or press `Ctrl+Shift+H`) to mark them in a warm honey colour, in the editor, preview and exports. |
+| **Room to write** | Maximise the window and the writing tools float as a small bar at the bottom, out of the way of your text. |
 | **Outline** | `Ctrl+Shift+O` lists your headings. Pick one to jump there. |
 | **Never lose a sentence** | Unsaved writing is copied to disk a moment after you stop typing and comes back after a crash or power cut. |
 | **Picks up where you left off** | Reopens your last file at the paragraph you were on. Recent files are one click away. |
 | **Smart writing** | Lists, numbers, tasks and quotes continue when you press Enter. Drop an image to insert it. |
 | **Share-ready** | Export a styled **HTML** page or a clean **PDF** on white paper. |
 | **Dark and light** | A warm cream-on-ink palette that dissolves between themes (`Ctrl+Shift+T`). |
+| **Set in good type** | You write in iA Writer Quattro and read the preview in Literata; the interface uses Inter. All bundled, so it looks the same everywhere. |
 | **Private** | Works offline. No account, no telemetry, nothing uploaded. Ever. |
 
 <p align="center"><img src="docs/screenshots/focus-mode.png" alt="Focus mode dims every paragraph except the current one" width="760"></p>
+
+<p align="center"><img src="docs/screenshots/floating-bar.png" alt="Maximised window with the writing tools floating at the bottom" width="860"></p>
 
 ### How it compares
 
@@ -102,6 +107,7 @@ It installs for your user only (no `sudo`), adds a menu entry and a `raining-md`
 | Bold / Italic / Strikethrough | `Ctrl+B` / `I` / `Shift+X` |
 | Heading (H1 → H3 → none) | `Ctrl+H` |
 | Quote / List / Code / Link | `Ctrl+Shift+Q` / `L` / `C`, `Ctrl+K` |
+| Highlight | `Ctrl+Shift+H` |
 | Find | `Ctrl+F` |
 | Outline | `Ctrl+Shift+O` |
 | Cycle preview (editor, split, page) | `Ctrl+Shift+P` |
@@ -146,7 +152,7 @@ The mark is a raindrop with a cat inside: rain and cat, the two halves of the Ra
 
 ## Built with
 
-PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so they look the same everywhere. Bundled fonts: [Barlow Semi Condensed](https://github.com/jpt/barlow) and [Dancing Script](https://github.com/googlefonts/DancingScript), under the SIL Open Font License (see `assets/fonts`). Raining Md is released under the [MIT licence](LICENSE).
+PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so they look the same everywhere. Bundled fonts, all under the SIL Open Font License (see `assets/fonts`): [Inter](https://github.com/rsms/inter), [Literata](https://github.com/googlefonts/literata), [iA Writer Quattro and Mono](https://github.com/iaolo/iA-Fonts) and [Dancing Script](https://github.com/googlefonts/DancingScript). Icons: [Lucide](https://lucide.dev) (ISC licence, `assets/icons`). Raining Md is released under the [MIT licence](LICENSE).
 
 ---
 

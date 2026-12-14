@@ -27,15 +27,30 @@ def md_to_html(text: str) -> str:
     out = re.sub(r"(?<!~)~~(?=\S)(.+?)(?<=\S)~~(?!~)", r"<s>\1</s>", out)
     out = out.replace("<li>[ ] ", "<li>\u2610 ").replace("<li>[x] ", "<li>\u2611 ").replace("<li>[X] ", "<li>\u2611 ")
     out = out.replace("<table>", '<table border="1" cellspacing="0" cellpadding="7" width="100%">')
+    if "==" in out:
+        out = _marks(out)
     return out
+
+
+_CODE_SPANS = re.compile(r"(<pre\b.*?</pre>|<code\b.*?</code>)", re.DOTALL)
+_MARK = re.compile(r"(?<!=)==(?=\S)(.+?)(?<=\S)==(?!=)")
+
+
+def _marks(html: str) -> str:
+    """==highlight== becomes a marked span, except inside code."""
+    parts = _CODE_SPANS.split(html)
+    for i in range(0, len(parts), 2):  # even parts are outside code
+        parts[i] = _MARK.sub(r'<span class="mark">\1</span>', parts[i])
+    return "".join(parts)
 
 
 def preview_css(t: Theme, base_pt: float) -> str:
     """Resolved on the GUI thread (font lookup), then handed to the worker."""
     tokens = theme_tokens(t)
     tokens.update(
-        ui=css_families(UI_FONTS), display=css_families(DISPLAY_FONTS), mono=css_families(MONO_FONTS),
-        body=f"{base_pt:.1f}", h1=f"{base_pt * 2.5:.1f}", h2=f"{base_pt * 1.75:.1f}", h3=f"{base_pt * 1.3:.1f}",
+        ui=css_families(UI_FONTS), read=css_families(READ_FONTS), display=css_families(DISPLAY_FONTS),
+        mono=css_families(MONO_FONTS), code=f"{base_pt * 0.86:.1f}",
+        body=f"{base_pt:.1f}", h1=f"{base_pt * 2.1:.1f}", h2=f"{base_pt * 1.55:.1f}", h3=f"{base_pt * 1.25:.1f}",
     )
     return PREVIEW_CSS.substitute(tokens)
 
@@ -84,14 +99,22 @@ class Preview(QTextBrowser):
         self.setOpenExternalLinks(True)
         self._key = None
         self._margins = None
+        self.bottom_pad = 0
         self._doc: QTextDocument | None = None
         self.dispose = lambda d: d.deleteLater()  # the window hands old pages to the worker thread
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        side = max(28, (self.width() - 720) // 2)
-        vert = 40 if self.height() > 360 else 16
-        m = (side, vert, side, vert)
+        self._relayout()
+
+    def set_bottom_pad(self, px: int):
+        self.bottom_pad = px
+        self._relayout()
+
+    def _relayout(self):
+        side = max(28, (self.width() - 700) // 2)
+        vert = 44 if self.height() > 360 else 16
+        m = (side, vert, side, vert + self.bottom_pad)
         if m != self._margins:
             self._margins = m
             self.setViewportMargins(*m)

@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Raining Md</title>
   <rect width="512" height="512" rx="116" fill="#0D1311"/>
+  <!-- the mark, scaled to 86% and centred (the bulb sits a touch low, optically) -->
+  <g transform="translate(256 262) scale(0.86) translate(-256 -291)">
   <!-- the drop -->
   <path fill="#F8EFCC" d="M256 84c-66 96-156 172-156 258a156 156 0 0 0 312 0c0-86-90-162-156-258z"/>
   <!-- the cat inside it -->
@@ -13,5 +15,6 @@
     <ellipse cx="226" cy="314" rx="11" ry="17"/>
     <ellipse cx="286" cy="314" rx="11" ry="17"/>
     <path d="M246 342h20l-10 11z"/>
+  </g>
   </g>
 </svg>

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0
+
+**A calmer, clearer look**
+- New type: you write in iA Writer Quattro, the preview reads in Literata, and the interface uses Inter. All bundled.
+- New icons (Lucide) and softer buttons: a gentle wash on hover instead of a solid block.
+- A simpler title bar: files on the left, the app mark and document name centred, view, theme and menu on the right. "Edited" appears next to the name when there are unsaved changes.
+- The bottom bar is grouped (text style, blocks, highlight and focus) and shows just words and reading time; characters and cursor position are in its tooltip.
+- Rounder window corners, and rounded corners now also work inside the Flatpak and other sandboxes.
+- The raindrop is centred in the app icon and in the title bar.
+
+**New**
+- **Floating bar**: when the window is maximised, the writing tools float as a pill at the bottom of the page.
+- **Highlight**: `==text==` (or `Ctrl+Shift+H`) marks text in a honey colour, in the editor, preview, HTML and PDF.
+- Selected text gets a soft wash instead of inverting colours.
+
 ## 1.2.1
 - Linux: available as a Flatpak (Flathub) and on the AUR (`raining-md`).
 - Linux: the desktop entry and icon are now named `io.github.lipezwx.RainingMD`, so docks and software centres match the window to its icon. The .tar.gz installer cleans up the old names on update.
