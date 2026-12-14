@@ -20,8 +20,8 @@ from .session import Session
 # --------------------------------------------------------------------------- #
 # Main window
 # --------------------------------------------------------------------------- #
-VIEW_TIPS = ["Preview: editor only", "Preview: split view", "Preview: full page"]
-VIEW_NAMES = ["Editor", "Split view", "Page preview"]
+VIEW_TIPS = ["Writing only. Click for side-by-side preview", "Side by side. Click for the finished page", "Finished page. Click to go back to writing"]
+VIEW_NAMES = ["Writing", "Side by side", "Finished page"]
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp"}
 MD_FILTER = "Markdown (*.md *.markdown *.mdown);;Text (*.txt);;All files (*)"
 
@@ -125,7 +125,7 @@ class MainWindow(Rounded, QWidget):
         tb.b_open.clicked.connect(lambda _=False: self.open_dialog())
         tb.b_save.clicked.connect(lambda _=False: self.save())
         tb.b_view.clicked.connect(lambda _=False: self.cycle_view())
-        tb.b_focus.clicked.connect(lambda checked=False: self.set_focus_mode(checked))
+        self.b_focus.clicked.connect(lambda checked=False: self.set_focus_mode(checked))
         tb.b_theme.clicked.connect(lambda _=False: self.toggle_theme())
         tb.b_menu.clicked.connect(lambda _=False: self.show_menu())
         tb.b_outline.clicked.connect(lambda _=False: self.show_outline())
@@ -178,7 +178,11 @@ class MainWindow(Rounded, QWidget):
         self.toast.show_message(text, self.theme)
 
     def toast_bottom(self) -> int:
-        return self.footer.geometry().top() if self.footer.isVisible() else self.height() - 24
+        if not self.footer.isVisible():
+            return self.height() - 24
+        if self.footer.floating:
+            return self.footer.geometry().top() + DockBar.SHADOW - 6
+        return self.footer.geometry().top()
 
     # ---- overlays and adaptive layout ----
     def eventFilter(self, obj, e):
@@ -189,7 +193,14 @@ class MainWindow(Rounded, QWidget):
     def _place_overlays(self):
         self.waves.place(self.splitter.geometry())
         self.waves.raise_()
+        if self.footer.floating:
+            area = self.splitter.geometry()
+            w = min(self.footer.sizeHint().width(), area.width() - 24)
+            h = self.footer.height()
+            self.footer.setGeometry(area.center().x() - w // 2 + 1, area.bottom() - h - 6, w, h)
+            self.footer.raise_()
         if self.toast.isVisible():
+            self.toast._place()
             self.toast.raise_()
         if self.welcome is not None:
             top = self.titlebar.geometry().bottom() + 1 if self.titlebar.isVisible() else 0
@@ -207,9 +218,9 @@ class MainWindow(Rounded, QWidget):
             return
         self._compact = compact
         self.titlebar.title.setVisible(compact < 2)
+        self._update_title()
         self.titlebar.b_outline.setVisible(compact < 2)
-        self.lbl_pos.setVisible(compact < 2)
-        for b in self.fmt_buttons[6:]:
+        for b in self.fmt_buttons[6:8]:  # code and link stay in the shortcuts and menu
             b.setVisible(compact < 2)
         self.update_words()
 
@@ -230,40 +241,75 @@ class MainWindow(Rounded, QWidget):
         self.settings.setValue("welcome", bool(on))
 
     # ---- construction helpers ----
-    def _build_footer(self) -> Bar:
-        bar = Bar("top")
-        bar.setFixedHeight(40)
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(10, 0, 8, 0)
-        lay.setSpacing(0)
-        self.fmt_buttons = []
-        spec = [
-            ("bold", "Bold  (Ctrl+B)", lambda: self.editor.wrap("**")),
-            ("italic", "Italic  (Ctrl+I)", lambda: self.editor.wrap("*")),
-            ("strike", "Strikethrough  (Ctrl+Shift+X)", lambda: self.editor.wrap("~~")),
-            ("heading", "Heading, cycles H1 to H3  (Ctrl+H)", self.editor.cycle_heading),
-            ("quote", "Quote  (Ctrl+Shift+Q)", lambda: self.editor.toggle_prefix("> ")),
-            ("list", "List  (Ctrl+Shift+L)", lambda: self.editor.toggle_prefix("- ")),
-            ("code", "Code  (Ctrl+Shift+C)", self.editor.insert_code),
-            ("link", "Link  (Ctrl+K)", self.editor.insert_link),
+    def _build_footer(self) -> DockBar:
+        """The writing tools, in three groups: text style, blocks, and the two
+        reading aids (highlight and focus). Words and reading time on the right."""
+        bar = DockBar()
+        lay = bar.row
+        e = self.editor
+        self.fmt_buttons, self.fmt_dividers = [], []
+        groups = [
+            [
+                ("bold", "Bold  (Ctrl+B)", lambda: e.wrap("**")),
+                ("italic", "Italic  (Ctrl+I)", lambda: e.wrap("*")),
+                ("strike", "Strikethrough  (Ctrl+Shift+X)", lambda: e.wrap("~~")),
+                ("heading", "Heading: each click goes one level smaller  (Ctrl+H)", e.cycle_heading),
+            ],
+            [
+                ("quote", "Quote  (Ctrl+Shift+Q)", lambda: e.toggle_prefix("> ")),
+                ("list", "List  (Ctrl+Shift+L)", lambda: e.toggle_prefix("- ")),
+                ("code", "Code  (Ctrl+Shift+C)", e.insert_code),
+                ("link", "Link  (Ctrl+K)", e.insert_link),
+            ],
+            [("highlight", "Highlight  (Ctrl+Shift+H)", lambda: e.wrap("=="))],
         ]
-        for kind, tip, fn in spec:
-            b = IconButton(kind, tip, (32, 30))
-            b.clicked.connect(lambda _=False, f=fn: f())
-            lay.addWidget(b)
-            self.fmt_buttons.append(b)
-        lay.addStretch()
+        for gi, group in enumerate(groups):
+            if gi:
+                d = Divider()
+                lay.addWidget(d)
+                self.fmt_dividers.append(d)
+            for kind, tip, fn in group:
+                b = IconButton(kind, tip, (36, 34), icon_px=17)
+                b.clicked.connect(lambda _=False, f=fn: f())
+                lay.addWidget(b)
+                self.fmt_buttons.append(b)
+        self.b_focus = IconButton("focus", "Focus: dim everything but the paragraph you are writing  (Ctrl+Shift+F)", (36, 34), checkable=True, icon_px=17)
+        lay.addWidget(self.b_focus)
+        self.bar_stretch = QWidget()
+        self.bar_stretch.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.bar_stretch.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lay.addWidget(self.bar_stretch)
+        self.stats_divider = Divider()
+        self.stats_divider.hide()  # only the floating pill needs it
+        lay.addWidget(self.stats_divider)
         self.lbl_words = QLabel("")
         self.lbl_words.setObjectName("stat")
-        self.lbl_pos = QLabel("")
-        self.lbl_pos.setObjectName("stat")
-        for l in (self.lbl_words, self.lbl_pos):
-            l.setFont(make_font(UI_FONTS, 9.5))
+        lay.addSpacing(6)
         lay.addWidget(self.lbl_words)
-        lay.addSpacing(22)
-        lay.addWidget(self.lbl_pos)
-        lay.addSpacing(8)
+        lay.addSpacing(6)
         return bar
+
+    def _bar_mode(self):
+        """Maximised: the bar floats as a pill over the page. Otherwise it docks."""
+        if not hasattr(self, "bar_stretch"):
+            return
+        floating = self.isMaximized() and not self.isFullScreen()
+        if floating == self.footer.floating:
+            return
+        root = self.layout()
+        if floating:
+            root.removeWidget(self.footer)
+            self.footer.set_floating(True)
+            self.footer.show()
+        else:
+            self.footer.set_floating(False)
+            root.insertWidget(root.indexOf(self.findbar) + 1, self.footer)
+        self.bar_stretch.setVisible(not floating)
+        self.stats_divider.setVisible(floating)
+        self.footer.adjustSize()
+        pad = self.footer.height() - DockBar.SHADOW + 8 if floating else 0
+        self.editor.set_bottom_pad(pad)
+        self.preview.set_bottom_pad(pad)
 
     def _act(self, text, fn, key=None) -> QAction:
         a = QAction(text, self)
@@ -311,6 +357,7 @@ class MainWindow(Rounded, QWidget):
         self._act("List", lambda: e.toggle_prefix("- "), "Ctrl+Shift+L")
         self._act("Code", e.insert_code, "Ctrl+Shift+C")
         self._act("Link", e.insert_link, "Ctrl+K")
+        self.a_highlight = self._act("Highlight", lambda: e.wrap("=="), "Ctrl+Shift+H")
 
     def show_menu(self):
         m = RoundMenu(self)
@@ -355,10 +402,10 @@ class MainWindow(Rounded, QWidget):
             Crossfade(self).run()  # dissolve from the old page to the new one
         self.theme = t
         QApplication.instance().setStyleSheet(QSS.substitute(theme_tokens(t)))
-        for w in self.findChildren(Bar):
+        for w in self.findChildren(Bar) + [self.footer]:
             w.theme = t
             w.update()
-        for b in self.findChildren(IconButton) + self.findChildren(BrandMark):
+        for b in self.findChildren(IconButton) + self.findChildren(BrandMark) + self.findChildren(Divider):
             b.theme = t
             b.update()
         self.waves.set_theme(t)
@@ -372,7 +419,7 @@ class MainWindow(Rounded, QWidget):
 
     def toggle_theme(self):
         self.apply_theme(LIGHT if self.theme is DARK else DARK)
-        self.notify("Light page" if self.theme is LIGHT else "Dark page")
+        self.notify("Light" if self.theme is LIGHT else "Dark")
 
     def _set_animations(self, on: bool):
         motion.REDUCED["on"] = not on
@@ -415,7 +462,7 @@ class MainWindow(Rounded, QWidget):
 
     def set_focus_mode(self, on: bool):
         self.editor.set_focus_mode(on)
-        self.titlebar.b_focus.setChecked(on)
+        self.b_focus.setChecked(on)
         self.editor.setFocus()
 
     def _text_changed(self):
@@ -506,28 +553,32 @@ class MainWindow(Rounded, QWidget):
 
     def update_position(self):
         c = self.editor.textCursor()
-        text = f"Line {c.blockNumber() + 1}, column {c.positionInBlock() + 1}"
-        if text != self.lbl_pos.text():
-            self.lbl_pos.setText(text)
+        self._pos_text = f"Line {c.blockNumber() + 1}, column {c.positionInBlock() + 1}"
+        self._stats_tip()
+
+    def _stats_tip(self):
+        self.lbl_words.setToolTip(f"{getattr(self, '_chars', 0):,} characters\n{getattr(self, '_pos_text', '')}")
 
     def update_words(self):
         sel = self.editor.textCursor().selectedText()
         text = sel if sel else self.editor.toPlainText()
         words = sum(1 for _ in self.RE_WORD.finditer(text))
-        chars = len(text)
+        self._chars = len(text)
         mins = 0 if words == 0 else max(1, round(words / 230))
-        label = f"{words:,} words" + (" selected" if sel else "")
-        if not self._compact:
-            label += f"     {chars:,} characters"
-            if mins and not sel:
-                label += f"     {mins} min read"
+        label = f"{words:,} word{'' if words == 1 else 's'}" + (" selected" if sel else "")
+        if mins and not sel and self._compact != 2:
+            label += f"  \u00b7  {mins} min read"
         if label != self.lbl_words.text():
             self.lbl_words.setText(label)
+            if self.footer.floating:
+                self._place_overlays()  # the pill grows with its label
+        self._stats_tip()
 
     def _update_title(self, *_):
         name = self.path.name if self.path else "Untitled"
         dirty = self.editor.document().isModified()
         self.titlebar.set_title(name, dirty)
+        self.titlebar.b_save.setToolTip(native_keys("Save  (Ctrl+S)" if dirty or self.path is None else "Saved  (Ctrl+S)"))
         self.setWindowTitle(f"{name}{'*' if dirty else ''} \u2013 {APP_NAME}")
 
     # ---- files ----
@@ -652,9 +703,10 @@ class MainWindow(Rounded, QWidget):
         # Always print on white paper with dark text, whatever theme is on screen.
         tokens = theme_tokens(LIGHT)
         tokens.update(bg="#ffffff", fg="#111111", panel="#f3f3f3", panel2="#ececec", line="#cccccc", soft="#444444")
+        tokens.update(mark="#f6e3a8")
         tokens.update(
-            ui=css_families(UI_FONTS), display=css_families(DISPLAY_FONTS), mono=css_families(MONO_FONTS),
-            body="11", h1="26", h2="19", h3="14",
+            ui=css_families(UI_FONTS), read=css_families(READ_FONTS), display=css_families(DISPLAY_FONTS),
+            mono=css_families(MONO_FONTS), body="11", code="9.5", h1="23", h2="17", h3="13.5",
         )
         doc = QTextDocument()
         doc.setHtml(f"<html><head><style>{PREVIEW_CSS.substitute(tokens)}</style></head><body>{md_to_html(self.editor.toPlainText())}</body></html>")
@@ -669,7 +721,7 @@ class MainWindow(Rounded, QWidget):
         self._confirm(
             f"{APP_NAME} {APP_VERSION}",
             "A calm place to write Markdown.\n\nFree and open source. Your files never leave your computer.\n\n"
-            "Made by the Raining Company. The interface follows the design of GNOME Apostrophe.",
+            "Made by the Raining Company. Set in Inter, iA Writer Quattro and Literata; icons by Lucide.",
             [("Close", "cancel", True)],
         )
 
@@ -832,6 +884,7 @@ class MainWindow(Rounded, QWidget):
             flat = self.isMaximized() or self.isFullScreen()
             m = 0 if flat else self.EDGE
             self.layout().setContentsMargins(m, m, m, m)
+            self._bar_mode()
             self.titlebar.b_max.kind = "restore" if self.isMaximized() else "max"
             self.titlebar.b_max.setToolTip("Restore" if self.isMaximized() else "Maximise")
             self.titlebar.b_max.update()
@@ -843,6 +896,7 @@ class MainWindow(Rounded, QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self._round_apply()
+        self._bar_mode()
         self.editor.setFocus()
         if self._welcome_pending:
             self._welcome_pending = False

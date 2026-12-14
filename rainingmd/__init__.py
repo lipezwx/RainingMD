@@ -13,7 +13,7 @@ Package layout
 """
 APP_NAME = "Raining Md"
 ORG_NAME = "Raining Company"
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.3.0"
 APP_ID = "raining-md"
 # Desktop file, icon and AppStream ID on Linux (Flathub needs them to match).
 DESKTOP_ID = "io.github.lipezwx.RainingMD"

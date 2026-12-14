@@ -51,10 +51,52 @@ def test_brand_mark_matches_svg_box(qapp):
     from rainingmd.theme import brand_path
 
     r = brand_path().boundingRect()
-    assert 90 <= r.left() <= 110 and 75 <= r.top() <= 95 and r.right() <= 420 and r.bottom() <= 505
+    # centred in the 512 box: equal side margins, the bulb a touch low
+    assert abs(r.center().x() - 256) < 2 and 252 <= r.center().y() <= 266
+    assert r.top() >= 70 and r.bottom() <= 450
 
 
 def test_assets_present():
     root = Path(__file__).resolve().parent.parent / "assets"
     for name in ("logo.svg", "logo.png", "icon.png", "icon.ico", "icon.icns", "brand/mark.svg"):
         assert (root / name).is_file(), name
+
+
+def test_highlight_renders_outside_code_only(qapp):
+    from rainingmd.render import md_to_html
+
+    html = md_to_html("A ==bright== word and `==code==`\n\n```\n==fence==\n```\n")
+    assert '<span class="mark">bright</span>' in html
+    assert "<code>==code==</code>" in html and "==fence==" in html
+
+
+def test_every_icon_has_a_file(qapp):
+    from rainingmd.chrome import ICON_FILES, _svg_source
+
+    for kind, name in ICON_FILES.items():
+        assert "<svg" in _svg_source(name), kind
+
+
+def test_bar_floats_when_maximised_and_docks_back(window, monkeypatch):
+    from rainingmd.chrome import DockBar
+
+    monkeypatch.setattr(window, "isMaximized", lambda: True)
+    window._bar_mode()
+    assert window.footer.floating and window.layout().indexOf(window.footer) == -1
+    assert window.editor.bottom_pad > DockBar.PILL_H
+    monkeypatch.setattr(window, "isMaximized", lambda: False)
+    window._bar_mode()
+    assert not window.footer.floating and window.layout().indexOf(window.footer) != -1
+    assert window.editor.bottom_pad == 0
+
+
+def test_bundled_fonts_resolve(qapp):
+    from PySide6.QtGui import QFontInfo
+    from rainingmd.theme import MONO_FONTS, READ_FONTS, UI_FONTS, WRITE_FONTS, load_bundled_fonts, make_font
+
+    load_bundled_fonts()
+    assert QFontInfo(make_font(UI_FONTS)).family() == "Inter"
+    assert QFontInfo(make_font(READ_FONTS)).family() == "Literata"
+    assert QFontInfo(make_font(MONO_FONTS)).family() == "iA Writer Mono S"
+    f = QFontInfo(make_font(WRITE_FONTS, style="Regular"))
+    assert f.family() == "iA Writer Quattro S" and f.styleName() == "Regular"

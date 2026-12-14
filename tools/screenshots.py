@@ -14,7 +14,7 @@ import main as ui
 OUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 SAMPLE = """# Notes from a rainy Tuesday
 
-Writing is easier when the room is quiet. This page keeps *everything* else out of the way.
+Writing is easier when the room is ==quiet==. This page keeps *everything* else out of the way.
 
 ## Why it feels calm
 
@@ -78,6 +78,18 @@ def main():
     w.editor.setTextCursor(c)
     w.set_focus_mode(True)
     snap(w, "focus-mode.png")
+    # maximised: the writing tools float as a pill at the bottom
+    w._ready = False
+    w.showMaximized()
+    w.resize(1440, 880)
+    w._bar_mode()
+    w._place_overlays()
+    w.toast.hide()
+    snap(w, "floating-bar.png")
+    w._ready = True
+    w.showNormal()
+    w._bar_mode()  # dock the bar again
+    w.resize(1120, 720)
     w.set_focus_mode(False)
     w._ready = False  # no toasts or slides in the remaining shots
     w.set_view(1)
@@ -99,4 +111,5 @@ def main():
         snap(wz, fname)
 
 
-main()
+if __name__ == "__main__":
+    main()

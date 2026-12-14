@@ -25,7 +25,7 @@ def mix(a: QColor, b: QColor, t: float) -> QColor:
 
 def display_font(px: int) -> QFont:
     f = QFont()
-    f.setFamilies(["Barlow Semi Condensed SemiBold", "Barlow Semi Condensed"])
+    f.setFamilies(["Literata"])
     f.setPixelSize(px)
     f.setWeight(QFont.Weight.DemiBold)
     return f

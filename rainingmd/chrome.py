@@ -7,7 +7,6 @@ import math
 import sys
 
 from ._qt import *  # noqa: F401,F403  (shared Qt names)
-from . import APP_NAME
 from .theme import *  # noqa: F401,F403
 from .motion import HoverMixin, blend
 
@@ -17,7 +16,7 @@ from .motion import HoverMixin, blend
 #   alpha a compositor is running: paint a rounded, anti-aliased shape
 #   mask  no compositor (bare X11): clip the window with a rounded mask
 # --------------------------------------------------------------------------- #
-CORNER = 10
+CORNER = 14
 
 
 @functools.lru_cache(maxsize=1)
@@ -26,10 +25,19 @@ def _x11_compositing() -> bool:
         import ctypes
         import ctypes.util
 
-        name = ctypes.util.find_library("X11")
-        if not name:
+        # find_library needs ldconfig, which sandboxes (Flatpak) and slim
+        # bundles often lack; the soname itself loads fine there.
+        x = None
+        for name in (ctypes.util.find_library("X11"), "libX11.so.6", "libX11.so"):
+            if not name:
+                continue
+            try:
+                x = ctypes.cdll.LoadLibrary(name)
+                break
+            except OSError:
+                continue
+        if x is None:
             return False
-        x = ctypes.cdll.LoadLibrary(name)
         x.XOpenDisplay.restype = ctypes.c_void_p
         x.XOpenDisplay.argtypes = [ctypes.c_char_p]
         x.XDefaultScreen.argtypes = [ctypes.c_void_p]
@@ -158,15 +166,52 @@ class Bar(QWidget):
         p.drawLine(0, y, self.width(), y)
 
 
+# Icons: Lucide (ISC licence, assets/icons), recoloured to the theme and drawn
+# at the screen's pixel density, so they stay crisp and follow light / dark.
+ICON_FILES = {
+    "new": "file-plus", "open": "folder-open", "save": "save", "outline": "table-of-contents",
+    "focus": "focus", "menu": "menu", "bold": "bold", "italic": "italic", "strike": "strikethrough",
+    "heading": "heading", "quote": "text-quote", "list": "list", "code": "code", "link": "link",
+    "highlight": "highlighter", "up": "chevron-up", "down": "chevron-down", "dismiss": "x",
+    "sun": "sun", "moon": "moon", "view0": "pen-line", "view1": "columns-2", "view2": "book-open",
+}
+
+
+@functools.lru_cache(maxsize=None)
+def _svg_source(name: str) -> str:
+    try:
+        return resource(f"icons/{name}.svg").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+@functools.lru_cache(maxsize=768)
+def icon_pixmap(name: str, color: str, px: int, dpr: float, stroke: float = 1.75) -> QPixmap:
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtSvg import QSvgRenderer
+
+    src = _svg_source(name).replace("currentColor", color).replace('stroke-width="2"', f'stroke-width="{stroke}"')
+    pm = QPixmap(max(1, round(px * dpr)), max(1, round(px * dpr)))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    if src:
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        QSvgRenderer(QByteArray(src.encode())).render(p, QRectF(0, 0, px, px))
+        p.end()
+    return pm
+
+
 class IconButton(HoverMixin, QAbstractButton):
-    """Flat vector button. Glyphs are drawn in code, so they follow the theme."""
+    """Flat icon button: a soft rounded wash on hover, a quiet filled state when on."""
 
-    TEXT_STYLES = {"bold": "B", "italic": "I", "strike": "S", "heading": "H", "quote": "\u201c", "code": "</>", "list": "\u2261", "link": "\u2197"}
+    WINDOW_KINDS = ("min", "max", "restore", "close")
 
-    def __init__(self, kind: str, tip: str = "", size=(34, 34), checkable=False, parent=None):
+    def __init__(self, kind: str, tip: str = "", size=(36, 36), checkable=False, parent=None, icon_px: int = 18):
         super().__init__(parent)
         self.kind = kind
         self.mode = 0
+        self.icon_px = icon_px
         self.theme = DARK
         self.setToolTip(native_keys(tip))
         self.setCheckable(checkable)
@@ -175,111 +220,75 @@ class IconButton(HoverMixin, QAbstractButton):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
+    def icon_name(self) -> str:
+        if self.kind == "view":
+            return ICON_FILES[f"view{self.mode}"]
+        if self.kind == "theme":  # shows where the switch takes you
+            return ICON_FILES["sun" if self.theme is DARK else "moon"]
+        return ICON_FILES.get(self.kind, self.kind)
+
     def paintEvent(self, _e):
         t = self.theme
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pressed, on, h = self.isDown(), self.isChecked(), self._hover
-        fill, ink = None, blend(t.soft, t.fg, h)
-        if on:
-            fill, ink = t.fg, t.bg
-        elif pressed:
-            fill, ink = t.press, t.fg
+        fill, ink = None, blend(t.soft, t.fg, max(h, 1.0 if on else 0.0))
+        if pressed:
+            fill = t.press
         elif self.kind == "close" and h > 0:
             fill, ink = QColor(t.fg), blend(t.soft, t.bg, h)
             fill.setAlphaF(h)
+        elif on:
+            fill = blend(t.panel2, t.press, h)
         elif h > 0:
             fill = QColor(t.hover)
             fill.setAlphaF(h)
         if fill is not None:
-            # the highlight grows from 92% to full size as it fades in
-            inset = 2 + (1 - h) * 2 if not (on or pressed) else 2
+            # the wash grows from 92% to full size as it fades in
+            inset = 2 + (1 - h) * 1.5 if not (on or pressed) else 2
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(fill)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(inset, inset, -inset, -inset), 8, 8)
-        if self.kind in self.TEXT_STYLES:
-            self._draw_text(p, ink)
-        else:
+            r = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+            p.drawRoundedRect(r, 10, 10)
+        if self.kind in self.WINDOW_KINDS:
             p.translate((self.width() - 20) / 2, (self.height() - 20) / 2)
-            self._draw_glyph(p, ink)
+            self._draw_window_glyph(p, ink)
+            return
+        px = self.icon_px
+        pm = icon_pixmap(self.icon_name(), ink.name(), px, self.devicePixelRatioF())
+        p.drawPixmap(QPointF((self.width() - px) / 2, (self.height() - px) / 2), pm)
 
-    _fonts: dict = {}
-
-    def _font(self) -> QFont:
-        f = self._fonts.get(self.kind)
-        if f is None:  # built once per glyph kind, not on every repaint
-            if self.kind == "code":
-                f = make_font(MONO_FONTS, 9.5, QFont.Weight.DemiBold)
-            else:
-                f = make_font(UI_FONTS, 10.5, QFont.Weight.Bold if self.kind == "bold" else QFont.Weight.DemiBold)
-                f.setItalic(self.kind == "italic")
-                f.setStrikeOut(self.kind == "strike")
-            self._fonts[self.kind] = f
-        return f
-
-    def _draw_text(self, p: QPainter, ink: QColor):
-        p.setFont(self._font())
-        p.setPen(ink)
-        p.drawText(QRectF(self.rect()), Qt.AlignmentFlag.AlignCenter, self.TEXT_STYLES[self.kind])
-
-    def _draw_glyph(self, p: QPainter, ink: QColor):
+    def _draw_window_glyph(self, p: QPainter, ink: QColor):
+        """Window controls stay thinner than the tool icons, as on every desktop."""
         k, P = self.kind, QPointF
-        p.setPen(QPen(ink, 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setPen(QPen(ink, 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        if k == "new":
-            p.drawLine(P(10, 4.5), P(10, 15.5))
-            p.drawLine(P(4.5, 10), P(15.5, 10))
-        elif k == "open":
-            p.drawPolygon(QPolygonF([P(3, 6), P(8, 6), P(10, 8), P(17, 8), P(17, 15), P(3, 15)]))
-        elif k == "save":
-            p.drawRoundedRect(QRectF(4, 4, 12, 12), 2, 2)
-            p.drawPolyline(QPolygonF([P(7, 4), P(7, 8), P(13, 8), P(13, 4)]))
-            p.drawRect(QRectF(7, 12, 6, 4))
-        elif k == "view":
-            p.drawRoundedRect(QRectF(3, 4.5, 14, 11), 2.5, 2.5)
-            if self.mode == 0:
-                p.drawLine(P(6.5, 8.5), P(13.5, 8.5))
-                p.drawLine(P(6.5, 11.5), P(11, 11.5))
-            elif self.mode == 1:
-                p.drawLine(P(10, 4.5), P(10, 15.5))
-                p.drawLine(P(5.5, 8.5), P(8, 8.5))
-                p.drawLine(P(5.5, 11.5), P(8, 11.5))
-                p.setBrush(ink)
-                p.drawRect(QRectF(11.8, 7.5, 3.4, 5))
-            else:
-                p.setBrush(ink)
-                p.drawRect(QRectF(6.5, 7.5, 7, 5))
-        elif k == "focus":
-            p.drawEllipse(P(10, 10), 6.5, 6.5)
-            p.setBrush(ink)
-            p.drawEllipse(P(10, 10), 1.9, 1.9)
-        elif k == "theme":
-            p.drawEllipse(P(10, 10), 6.5, 6.5)
-            p.setBrush(ink)
-            p.drawPie(QRectF(3.5, 3.5, 13, 13), 90 * 16, -180 * 16)
-        elif k == "menu":
-            for y in (6, 10, 14):
-                p.drawLine(P(4, y), P(16, y))
-        elif k == "min":
-            p.drawLine(P(5, 10), P(15, 10))
+        if k == "min":
+            p.drawLine(P(5.5, 10), P(14.5, 10))
         elif k == "max":
-            p.drawRoundedRect(QRectF(5, 5, 10, 10), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(5.5, 5.5, 9, 9), 2, 2)
         elif k == "restore":
-            p.drawRoundedRect(QRectF(4.5, 8, 8, 8), 1.5, 1.5)
-            p.drawPolyline(QPolygonF([P(8, 8), P(8, 5), P(15.5, 5), P(15.5, 12.5), P(12.5, 12.5)]))
+            p.drawRoundedRect(QRectF(5, 7.5, 7.5, 7.5), 1.8, 1.8)
+            p.drawPolyline(QPolygonF([P(8, 7.5), P(8, 5), P(15, 5), P(15, 12), P(12.5, 12)]))
         elif k == "close":
-            p.drawLine(P(5, 5), P(15, 15))
-            p.drawLine(P(15, 5), P(5, 15))
-        elif k == "outline":
-            for y, x0 in ((5.5, 4), (10, 7), (14.5, 7)):
-                p.drawLine(P(x0, y), P(16, y))
-            p.setBrush(ink)
-            p.drawEllipse(P(4.2, 10), 0.9, 0.9)
-            p.drawEllipse(P(4.2, 14.5), 0.9, 0.9)
-        elif k == "up":
-            p.drawPolyline(QPolygonF([P(5.5, 12), P(10, 7.5), P(14.5, 12)]))
-        elif k == "down":
-            p.drawPolyline(QPolygonF([P(5.5, 8), P(10, 12.5), P(14.5, 8)]))
+            p.drawLine(P(6, 6), P(14, 14))
+            p.drawLine(P(14, 6), P(6, 14))
+
+
+class Divider(QWidget):
+    """A short vertical hairline between groups of buttons."""
+
+    def __init__(self, parent=None, height: int = 18):
+        super().__init__(parent)
+        self.theme = DARK
+        self.setFixedSize(13, height)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setPen(self.theme.line)
+        x = self.width() // 2
+        p.drawLine(x, 0, x, self.height())
 
 
 class ThemedDialog(Rounded, QDialog):
@@ -292,13 +301,14 @@ class ThemedDialog(Rounded, QDialog):
         self.setModal(True)
         self.setFixedWidth(440)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 26, 28, 22)
+        lay.setContentsMargins(30, 28, 30, 24)
         lay.setSpacing(0)
         head = QLabel(title)
-        head.setFont(make_font(DISPLAY_FONTS, 17))
+        head.setFont(make_font(DISPLAY_FONTS, 16, QFont.Weight.DemiBold))
         body = QLabel(text)
         body.setWordWrap(True)
         body.setFont(make_font(UI_FONTS, 10.5))
+        body.setStyleSheet(f"color:{theme.soft.name()}")
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addStretch()
@@ -332,7 +342,7 @@ class ThemedDialog(Rounded, QDialog):
         self._round_apply()
 
     def paintEvent(self, _e):
-        self._round_paint(QPainter(self), self.theme.panel, self.theme.line)
+        self._round_paint(QPainter(self), self.theme.raised, self.theme.line)
 
     def ask(self) -> str:
         self.exec()
@@ -352,27 +362,33 @@ class BrandMark(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        s = min(self.width(), self.height()) / 512
+        path = brand_path()
+        br = path.boundingRect()
+        s = min(self.width() / br.width(), self.height() / br.height())
+        # centre the drop itself in the widget, not its 512 unit canvas
+        p.translate(self.width() / 2, self.height() / 2)
         p.scale(s, s)
-        p.fillPath(brand_path(), self.theme.fg)
+        p.translate(-br.center())
+        p.fillPath(path, self.theme.fg)
 
 
 class TitleBar(Bar):
+    """Files on the left, the document in the middle, view and menu on the right.
+    The left and right groups get equal stretch, so the middle is truly centred."""
+
     def __init__(self, win: "MainWindow"):
         super().__init__("bottom", win)
         self.win = win
-        self.setFixedHeight(52)
+        self.setFixedHeight(50)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 0, 8, 0)
+        lay.setContentsMargins(10, 0, 8, 0)
         lay.setSpacing(0)
 
         left = QWidget()
         ll = QHBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(2)
-        self.logo = BrandMark(26)
-        self.logo.setToolTip(APP_NAME)
-        wsize = (42, 34)
+        wsize = (40, 34)
         self.b_min = IconButton("min", "Minimise", wsize)
         self.b_max = IconButton("max", "Maximise", wsize)
         self.b_close = IconButton("close", "Close", wsize)
@@ -380,19 +396,28 @@ class TitleBar(Bar):
             for b in (self.b_close, self.b_min, self.b_max):
                 ll.addWidget(b)
             ll.addSpacing(10)
-        self.b_new = IconButton("new", "New  (Ctrl+N)")
-        self.b_open = IconButton("open", "Open  (Ctrl+O)")
+        self.b_new = IconButton("new", "New document  (Ctrl+N)")
+        self.b_open = IconButton("open", "Open a file  (Ctrl+O)")
         self.b_save = IconButton("save", "Save  (Ctrl+S)")
-        ll.addWidget(self.logo)
-        ll.addSpacing(12)
         for b in (self.b_new, self.b_open, self.b_save):
             ll.addWidget(b)
         ll.addStretch()
 
+        # the middle: the mark and the document name, centred together
+        mid = QWidget()
+        mid.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        ml = QHBoxLayout(mid)
+        ml.setContentsMargins(12, 0, 12, 0)
+        ml.setSpacing(9)
+        self.logo = BrandMark(20)
         self.title = QLabel("Untitled")
-        self.title.setFont(make_font(DISPLAY_FONTS, 12.5))
-        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.title.setFont(make_font(UI_FONTS, 10.5, QFont.Weight.DemiBold))
+        self.edited = QLabel("Edited")
+        self.edited.setObjectName("stat")
+        self.edited.hide()
+        ml.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignVCenter)
+        ml.addWidget(self.title, 0, Qt.AlignmentFlag.AlignVCenter)
+        ml.addWidget(self.edited, 0, Qt.AlignmentFlag.AlignVCenter)
 
         right = QWidget()
         rl = QHBoxLayout(right)
@@ -400,19 +425,20 @@ class TitleBar(Bar):
         rl.setSpacing(2)
         rl.addStretch()
         self.b_outline = IconButton("outline", "Outline: jump to a heading  (Ctrl+Shift+O)")
-        self.b_view = IconButton("view", "Preview: editor only  (Ctrl+Shift+P)")
-        self.b_focus = IconButton("focus", "Focus mode  (Ctrl+Shift+F)", checkable=True)
-        self.b_theme = IconButton("theme", "Switch light / dark  (Ctrl+Shift+T)")
+        self.b_view = IconButton("view", "Writing only  (Ctrl+Shift+P)")
+        self.b_theme = IconButton("theme", "Light or dark  (Ctrl+Shift+T)")
         self.b_menu = IconButton("menu", "Menu")
-        for b in (self.b_outline, self.b_view, self.b_focus, self.b_theme, self.b_menu):
+        for b in (self.b_outline, self.b_view, self.b_theme, self.b_menu):
             rl.addWidget(b)
         if not IS_MAC:
-            rl.addSpacing(10)
+            rl.addSpacing(6)
+            rl.addWidget(Divider(height=20))
+            rl.addSpacing(4)
             for b in (self.b_min, self.b_max, self.b_close):
                 rl.addWidget(b)
 
         lay.addWidget(left, 1)
-        lay.addWidget(self.title, 0)
+        lay.addWidget(mid, 0)
         lay.addWidget(right, 1)
 
         self.b_min.clicked.connect(lambda _=False: win.showMinimized())
@@ -420,7 +446,8 @@ class TitleBar(Bar):
         self.b_close.clicked.connect(lambda _=False: win.close())
 
     def set_title(self, name: str, dirty: bool):
-        self.title.setText(name + ("  \u25cf" if dirty else ""))
+        self.title.setText(name)
+        self.edited.setVisible(dirty and not self.title.isHidden())
 
     # Non-Windows fallback; on Windows the native caption hit-test handles this.
     def mousePressEvent(self, e):
@@ -430,6 +457,81 @@ class TitleBar(Bar):
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self.win.toggle_max()
+
+
+# --------------------------------------------------------------------------- #
+# The writing tools at the bottom. Docked as a strip in a normal window; when
+# the window is maximised the same bar floats as a pill above the page.
+# --------------------------------------------------------------------------- #
+class DockBar(QWidget):
+    SHADOW = 14  # room around the pill for its soft shadow
+    PILL_H = 48
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.theme = DARK
+        self.floating = False
+        self._shadow_key = None
+        self._shadow: QPixmap | None = None
+        self.row = QHBoxLayout(self)
+        self.row.setSpacing(2)
+        self.set_floating(False)
+
+    def set_floating(self, on: bool):
+        self.floating = on
+        if on:
+            m = self.SHADOW
+            self.row.setContentsMargins(m + 8, m, m + 8, m)
+            self.setFixedHeight(self.PILL_H + 2 * m)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        else:
+            self.row.setContentsMargins(12, 0, 12, 0)
+            self.setFixedHeight(46)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(16777215)
+        self.update()
+
+    def pill_rect(self) -> QRectF:
+        m = self.SHADOW
+        return QRectF(self.rect()).adjusted(m, m, -m, -m)
+
+    def _shadow_pixmap(self) -> QPixmap:
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), self.theme.name, dpr)
+        if key != self._shadow_key or self._shadow is None:
+            pm = QPixmap(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            base = self.pill_rect().translated(0, 3)
+            steps = 10
+            for i in range(steps, 0, -1):  # stacked, fading rings: a cheap soft shadow
+                c = QColor(self.theme.shadow)
+                c.setAlphaF(c.alphaF() * (1 - i / (steps + 1)) ** 2 * 0.32)
+                p.setBrush(c)
+                g = i * 1.2
+                r = base.adjusted(-g, -g, g, g)
+                p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+            p.end()
+            self._shadow, self._shadow_key = pm, key
+        return self._shadow
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        t = self.theme
+        if not self.floating:
+            p.setPen(t.line)
+            p.drawLine(0, 0, self.width(), 0)
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.drawPixmap(0, 0, self._shadow_pixmap())
+        r = self.pill_rect().adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(t.line, 1))
+        p.setBrush(t.raised)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
 
 
 # --------------------------------------------------------------------------- #
