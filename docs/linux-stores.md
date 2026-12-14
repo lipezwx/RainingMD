@@ -71,6 +71,7 @@ flatpak run org.flatpak.Builder --force-clean --user --install \
   --install-deps-from=flathub --ccache --repo=repo builddir \
   packaging/flatpak/io.github.lipezwx.RainingMD.yml
 flatpak run io.github.lipezwx.RainingMD
+ostree commit --repo=repo --canonical-permissions --branch=screenshots/x86_64 builddir/files/share/app-info/media
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.lipezwx.RainingMD.yml
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo repo
 ```

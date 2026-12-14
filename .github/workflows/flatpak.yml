@@ -27,7 +27,7 @@ jobs:
       - name: Install flatpak and Flathub's builder (it ships the linter)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq flatpak dbus
+          sudo apt-get install -y -qq flatpak dbus ostree
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.flatpak.Builder
 
@@ -45,6 +45,11 @@ jobs:
           dbus-run-session -- flatpak run org.flatpak.Builder --force-clean --user --install \
             --install-deps-from=flathub --ccache --mirror-screenshots-url=https://dl.flathub.org/media/ \
             --repo=repo builddir "$MANIFEST"
+
+      - name: Mirror screenshots into the repo (Flathub's build does this too)
+        run: |
+          ostree commit --repo=repo --canonical-permissions --branch=screenshots/x86_64 \
+            builddir/files/share/app-info/media
 
       - name: Lint the built repo
         run: flatpak run --command=flatpak-builder-lint org.flatpak.Builder --exceptions repo repo
