@@ -67,4 +67,16 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" rainingmd-installer-linux-x64.flatpak --clobber || echo "No release yet for ${GITHUB_REF_NAME}; the bundle is in the workflow artifacts."
+        run: |
+          # The release is published by the "Build installers" workflow once the
+          # Windows, macOS and Linux builds finish, which takes longer than this
+          # one. Wait for it (up to 45 minutes), then attach the bundle.
+          for i in $(seq 1 90); do
+            if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" rainingmd-installer-linux-x64.flatpak --clobber --repo "${GITHUB_REPOSITORY}"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "No release for ${GITHUB_REF_NAME} after 45 minutes; the bundle is in this run's artifacts."
+          exit 1
