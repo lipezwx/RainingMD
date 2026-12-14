@@ -8,8 +8,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPDIR="$DATA/raining-md"
 BIN="$HOME/.local/bin"
-DESKTOP="$DATA/applications/raining-md.desktop"
-ICON="$DATA/icons/hicolor/256x256/apps/raining-md.png"
+ID="io.github.lipezwx.RainingMD"
+DESKTOP="$DATA/applications/$ID.desktop"
+ICON="$DATA/icons/hicolor/256x256/apps/$ID.png"
+# Names used before 1.2.1, removed on update and uninstall
+OLD_DESKTOP="$DATA/applications/raining-md.desktop"
+OLD_ICON="$DATA/icons/hicolor/256x256/apps/raining-md.png"
 
 refresh() {
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$DATA/applications" || true
@@ -17,24 +21,24 @@ refresh() {
 }
 
 if [ "${1:-}" = "--uninstall" ]; then
-  rm -rf "$APPDIR" "$DESKTOP" "$ICON" "$BIN/raining-md"
+  rm -rf "$APPDIR" "$DESKTOP" "$ICON" "$OLD_DESKTOP" "$OLD_ICON" "$BIN/raining-md"
   refresh
   echo "Raining Md was removed. Your documents were not touched."
   exit 0
 fi
 
 echo "Installing Raining Md to $APPDIR"
-rm -rf "$APPDIR"
+rm -rf "$APPDIR" "$OLD_DESKTOP" "$OLD_ICON"
 mkdir -p "$APPDIR" "$BIN" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
 cp -r "$HERE/RainingMd/." "$APPDIR/"
-cp "$HERE/raining-md.png" "$ICON"
+cp "$HERE/$ID.png" "$ICON"
 cp "$HERE/install.sh" "$APPDIR/uninstall.sh"
 ln -sf "$APPDIR/RainingMd" "$BIN/raining-md"
-sed "s#^Exec=.*#Exec=\"$APPDIR/RainingMd\" %F#" "$HERE/raining-md.desktop" > "$DESKTOP"
+sed "s#^Exec=.*#Exec=\"$APPDIR/RainingMd\" %F#" "$HERE/$ID.desktop" > "$DESKTOP"
 refresh
 
 if [ "${1:-}" = "--default" ] && command -v xdg-mime >/dev/null 2>&1; then
-  xdg-mime default raining-md.desktop text/markdown text/x-markdown
+  xdg-mime default "$ID.desktop" text/markdown text/x-markdown
   echo "Raining Md now opens .md files by default."
 fi
 

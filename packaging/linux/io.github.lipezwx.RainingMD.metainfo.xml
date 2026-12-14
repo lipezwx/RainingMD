@@ -21,13 +21,21 @@
       <li>Private: works offline, no account, nothing uploaded</li>
     </ul>
   </description>
-  <launchable type="desktop-id">raining-md.desktop</launchable>
-  <icon type="stock">raining-md</icon>
+  <launchable type="desktop-id">io.github.lipezwx.RainingMD.desktop</launchable>
   <url type="homepage">https://github.com/lipezwx/RainingMD</url>
   <url type="bugtracker">https://github.com/lipezwx/RainingMD/issues</url>
   <url type="vcs-browser">https://github.com/lipezwx/RainingMD</url>
+  <url type="contribute">https://github.com/lipezwx/RainingMD/blob/main/CONTRIBUTING.md</url>
+  <url type="donation">https://raining-comp.vercel.app</url>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
   <categories>
-    <category>Office</category>
+    <category>Utility</category>
     <category>TextEditor</category>
   </categories>
   <keywords>
@@ -61,11 +69,20 @@
     <color type="primary" scheme_preference="dark">#0D1311</color>
   </branding>
   <releases>
+    <release version="1.2.1" date="2026-12-14">
+      <description>
+        <p>Packaging for Flathub and the Arch User Repository. The Linux desktop entry and icon now use the app ID io.github.lipezwx.RainingMD, so docks and software centres show the right icon.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-10">
       <description>
         <p>New icon and brand, outline, recent files, crash-safe drafts, smoother preview on long documents, quiet animations, and smaller downloads.</p>
       </description>
     </release>
-    <release version="1.1.0" date="2026-12-07"/>
+    <release version="1.1.0" date="2026-12-07">
+      <description>
+        <p>Installers for Windows, macOS and Linux.</p>
+      </description>
+    </release>
   </releases>
 </component>

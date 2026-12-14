@@ -1,6 +1,6 @@
 [project]
 name = "raining-md"
-version = "1.2.0"
+version = "1.2.1"
 description = "A calm, distraction-free Markdown editor for Windows, macOS and Linux"
 readme = "README.md"
 license = { text = "MIT" }
