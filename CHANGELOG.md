@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+- Linux: available as a Flatpak (Flathub) and on the AUR (`raining-md`).
+- Linux: the desktop entry and icon are now named `io.github.lipezwx.RainingMD`, so docks and software centres match the window to its icon. The .tar.gz installer cleans up the old names on update.
+
 ## 1.2.0
 
 **A new look**

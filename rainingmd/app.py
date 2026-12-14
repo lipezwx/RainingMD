@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from ._qt import *  # noqa: F401,F403  (shared Qt names)
-from . import APP_NAME, APP_VERSION, ORG_NAME
+from . import APP_NAME, APP_VERSION, DESKTOP_ID, ORG_NAME
 from .theme import IS_WIN, UI_FONTS, load_bundled_fonts, make_font
 from .window import MainWindow
 
@@ -40,7 +40,7 @@ def main():
     app.setOrganizationName(ORG_NAME)
     app.setApplicationVersion(APP_VERSION)
     if not IS_WIN:
-        app.setDesktopFileName("raining-md")  # Linux: matches raining-md.desktop (icon, dock)
+        app.setDesktopFileName(DESKTOP_ID)  # Linux: matches io.github.lipezwx.RainingMD.desktop (icon, dock)
     app.setStyle("Fusion")
     app.setFont(make_font(UI_FONTS, 10))
     if "--uninstall" in sys.argv:  # registered in Windows Apps & features

@@ -1,0 +1,33 @@
+# Maintainer: lipezwx <132392757+lipezwx@users.noreply.github.com>
+pkgname=raining-md
+pkgver=1.2.1
+pkgrel=1
+pkgdesc="A calm, distraction-free Markdown editor with live preview (Qt)"
+arch=('any')
+url="https://github.com/lipezwx/RainingMD"
+license=('MIT')
+depends=('python' 'pyside6' 'python-markdown' 'hicolor-icon-theme')
+makedepends=()
+source=("$pkgname-$pkgver.tar.gz::https://github.com/lipezwx/RainingMD/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')  # run `updpkgsums` after the v$pkgver tag is pushed
+
+package() {
+  cd "RainingMD-$pkgver"
+  local id=io.github.lipezwx.RainingMD
+  local share="$pkgdir/usr/share/$pkgname"
+
+  install -d "$share"
+  cp -r main.py rainingmd assets "$share/"
+  rm -rf "$share/assets/brand" "$share/assets/icon.ico" "$share/assets/icon.icns"
+  python -m compileall -q -d "/usr/share/$pkgname" "$share"
+
+  install -d "$pkgdir/usr/bin"
+  printf '#!/bin/sh\nexec python /usr/share/%s/main.py "$@"\n' "$pkgname" > "$pkgdir/usr/bin/$pkgname"
+  chmod 755 "$pkgdir/usr/bin/$pkgname"
+
+  install -Dm644 "packaging/linux/$id.desktop" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "packaging/linux/$id.metainfo.xml" -t "$pkgdir/usr/share/metainfo/"
+  install -Dm644 assets/logo.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+  install -Dm644 assets/icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/$id.png"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

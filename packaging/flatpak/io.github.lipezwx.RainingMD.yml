@@ -1,0 +1,54 @@
+id: io.github.lipezwx.RainingMD
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+base: io.qt.PySide.BaseApp
+base-version: '6.11'
+command: raining-md
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Markdown documents link images by relative path (./img/photo.png), and the
+  # app reopens recent files by path; both need the folders around a document,
+  # which the file chooser portal does not grant.
+  - --filesystem=home
+build-options:
+  env:
+    - BASEAPP_REMOVE_WEBENGINE=1
+    - BASEAPP_DISABLE_NUMPY=1
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+modules:
+  - name: python3-markdown
+    buildsystem: simple
+    build-commands:
+      - pip3 install --verbose --exists-action=i --no-index --find-links="file://${PWD}"
+        --prefix=${FLATPAK_DEST} markdown --no-build-isolation
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/61/54/188fcc228c71a4ae33244008af08c2e7b1945b657390f56d82dfbe4059f0/markdown-3.11.4-py3-none-any.whl
+        sha256: 2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075
+        x-checker-data:
+          type: pypi
+          name: Markdown
+          packagetype: bdist_wheel
+
+  - name: raining-md
+    buildsystem: simple
+    build-commands:
+      - install -d ${FLATPAK_DEST}/share/raining-md
+      - cp -r main.py rainingmd assets ${FLATPAK_DEST}/share/raining-md/
+      - rm -rf ${FLATPAK_DEST}/share/raining-md/assets/brand ${FLATPAK_DEST}/share/raining-md/assets/icon.ico
+        ${FLATPAK_DEST}/share/raining-md/assets/icon.icns
+      - python3 -m compileall -q ${FLATPAK_DEST}/share/raining-md
+      - install -Dm755 packaging/flatpak/raining-md.sh ${FLATPAK_DEST}/bin/raining-md
+      - install -Dm644 packaging/linux/${FLATPAK_ID}.desktop -t ${FLATPAK_DEST}/share/applications/
+      - install -Dm644 packaging/linux/${FLATPAK_ID}.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo/
+      - install -Dm644 assets/logo.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 assets/icon.png ${FLATPAK_DEST}/share/icons/hicolor/256x256/apps/${FLATPAK_ID}.png
+      - install -Dm644 LICENSE ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/LICENSE
+    sources:
+      - type: dir
+        path: ../..

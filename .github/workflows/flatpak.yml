@@ -1,0 +1,70 @@
+name: Flatpak
+
+# Builds the Flatpak the way Flathub does, runs Flathub's linter on the
+# manifest and the built repo, and uploads a .flatpak bundle you can install
+# with: flatpak install --user raining-md.flatpak
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["packaging/**", "rainingmd/**", "assets/**", "main.py", ".github/workflows/flatpak.yml"]
+  pull_request:
+    paths: ["packaging/**", "rainingmd/**", "assets/**", "main.py", ".github/workflows/flatpak.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    env:
+      MANIFEST: packaging/flatpak/io.github.lipezwx.RainingMD.yml
+      APP_ID: io.github.lipezwx.RainingMD
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install flatpak and Flathub's builder (it ships the linter)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.flatpak.Builder
+
+      - name: Lint the manifest
+        run: flatpak run --command=flatpak-builder-lint org.flatpak.Builder --exceptions manifest "$MANIFEST"
+
+      - uses: actions/cache@v4
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-${{ hashFiles('packaging/flatpak/*.yml') }}
+          restore-keys: flatpak-builder-
+
+      - name: Build (same flags as Flathub's local test build)
+        run: |
+          flatpak run org.flatpak.Builder --force-clean --sandbox --user --install \
+            --install-deps-from=flathub --ccache --mirror-screenshots-url=https://dl.flathub.org/media/ \
+            --repo=repo builddir "$MANIFEST"
+
+      - name: Lint the built repo
+        run: flatpak run --command=flatpak-builder-lint org.flatpak.Builder --exceptions repo repo
+
+      - name: Smoke test (the app starts and stays up)
+        run: |
+          code=0
+          dbus-run-session -- timeout 15 flatpak run --env=QT_QPA_PLATFORM=offscreen "$APP_ID" || code=$?
+          [ "$code" = "124" ] || { echo "app exited with $code"; exit 1; }
+
+      - name: Bundle
+        run: flatpak build-bundle repo rainingmd-installer-linux-x64.flatpak "$APP_ID" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: rainingmd-installer-linux-x64.flatpak
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" rainingmd-installer-linux-x64.flatpak --clobber || echo "No release yet for ${GITHUB_REF_NAME}; the bundle is in the workflow artifacts."

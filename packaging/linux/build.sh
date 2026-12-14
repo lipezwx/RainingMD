@@ -39,8 +39,8 @@ echo "=== 2/3  Packing ${NAME}.tar.gz ==="
 STAGE="build/${NAME}"
 mkdir -p "$STAGE"
 cp -r dist/RainingMd "$STAGE/RainingMd"
-cp packaging/linux/install.sh packaging/linux/raining-md.desktop "$STAGE/"
-cp assets/icon.png "$STAGE/raining-md.png"
+cp packaging/linux/install.sh packaging/linux/io.github.lipezwx.RainingMD.desktop "$STAGE/"
+cp assets/icon.png "$STAGE/io.github.lipezwx.RainingMD.png"
 chmod +x "$STAGE/install.sh"
 tar -C build -czf "dist_installer/${NAME}.tar.gz" "$NAME"
 
@@ -52,10 +52,10 @@ if command -v dpkg-deb >/dev/null 2>&1; then
            "$DEB/usr/share/applications" "$DEB/usr/share/icons/hicolor/256x256/apps" "$DEB/usr/share/icons/hicolor/scalable/apps"
   cp -r dist/RainingMd/. "$DEB/opt/raining-md/"
   ln -s /opt/raining-md/RainingMd "$DEB/usr/bin/raining-md"
-  sed 's#^Exec=.*#Exec=/opt/raining-md/RainingMd %F#' packaging/linux/raining-md.desktop \
-    > "$DEB/usr/share/applications/raining-md.desktop"
-  cp assets/icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/raining-md.png"
-  cp assets/logo.svg "$DEB/usr/share/icons/hicolor/scalable/apps/raining-md.svg"
+  sed 's#^Exec=.*#Exec=/opt/raining-md/RainingMd %F#' packaging/linux/io.github.lipezwx.RainingMD.desktop \
+    > "$DEB/usr/share/applications/io.github.lipezwx.RainingMD.desktop"
+  cp assets/icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/io.github.lipezwx.RainingMD.png"
+  cp assets/logo.svg "$DEB/usr/share/icons/hicolor/scalable/apps/io.github.lipezwx.RainingMD.svg"
   cp packaging/linux/io.github.lipezwx.RainingMD.metainfo.xml "$DEB/usr/share/metainfo/"
   SIZE="$(du -sk "$DEB/opt" | cut -f1)"
   cat > "$DEB/DEBIAN/control" <<EOF

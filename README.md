@@ -78,6 +78,10 @@ No administrator password and no settings to fill in. Setup installs for your us
 
 ### Linux
 
+**Flatpak (any distribution):** download **[the .flatpak](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.flatpak)** and run `flatpak install --user rainingmd-installer-linux-x64.flatpak`. Flathub listing coming soon.
+
+**Arch, Manjaro, EndeavourOS:** `yay -S raining-md` (AUR).
+
 **Debian, Ubuntu, Mint, Pop!_OS, elementary:** download **[the .deb](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.deb)** and open it, or run `sudo apt install ./rainingmd-installer-linux-x64.deb`.
 
 **Any other distribution:** download **[the .tar.gz](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.tar.gz)**, then
