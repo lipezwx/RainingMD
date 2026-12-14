@@ -40,9 +40,9 @@ jobs:
           key: flatpak-builder-${{ hashFiles('packaging/flatpak/*.yml') }}
           restore-keys: flatpak-builder-
 
-      - name: Build (same flags as Flathub's local test build)
+      - name: Build (as Flathub does, minus --sandbox, which forbids the local source folder)
         run: |
-          dbus-run-session -- flatpak run org.flatpak.Builder --force-clean --sandbox --user --install \
+          dbus-run-session -- flatpak run org.flatpak.Builder --force-clean --user --install \
             --install-deps-from=flathub --ccache --mirror-screenshots-url=https://dl.flathub.org/media/ \
             --repo=repo builddir "$MANIFEST"
 

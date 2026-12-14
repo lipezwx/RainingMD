@@ -67,7 +67,7 @@ short version:
 sudo pacman -S flatpak
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user -y flathub org.flatpak.Builder
-flatpak run org.flatpak.Builder --force-clean --sandbox --user --install \
+flatpak run org.flatpak.Builder --force-clean --user --install \
   --install-deps-from=flathub --ccache --repo=repo builddir \
   packaging/flatpak/io.github.lipezwx.RainingMD.yml
 flatpak run io.github.lipezwx.RainingMD
