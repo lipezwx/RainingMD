@@ -68,10 +68,10 @@ sudo pacman -S flatpak
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user -y flathub org.flatpak.Builder
 flatpak run org.flatpak.Builder --force-clean --user --install \
-  --install-deps-from=flathub --ccache --repo=repo builddir \
+  --install-deps-from=flathub --ccache --compose-url-policy=full \
+  --mirror-screenshots-url=https://dl.flathub.org/media --repo=repo builddir \
   packaging/flatpak/io.github.lipezwx.RainingMD.yml
 flatpak run io.github.lipezwx.RainingMD
-ostree commit --repo=repo --canonical-permissions --branch=screenshots/x86_64 builddir/files/share/app-info/media
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest packaging/flatpak/io.github.lipezwx.RainingMD.yml
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo repo
 ```
