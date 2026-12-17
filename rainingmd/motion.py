@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from ._qt import *  # noqa: F401,F403
-from .theme import UI_FONTS, Theme, ease_out, make_font, mix
+from .theme import UI_FONTS, active, ease_out, make_font, mix
 
 # Set RAINING_MD_REDUCED_MOTION=1 (or untick "Animations" in the menu) to make
 # every effect jump straight to its end state.
@@ -70,7 +70,6 @@ class Toast(QWidget):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
-        self.theme: Theme | None = None
         self.text = ""
         self._t = 0.0
         self._font = make_font(UI_FONTS, 9.5, QFont.Weight.DemiBold)
@@ -80,10 +79,11 @@ class Toast(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.hide()
 
-    def show_message(self, text: str, theme: Theme, ms: int = 1800):
-        self.text, self.theme = text, theme
+    def show_message(self, text: str, ms: int = 1800):
         fm = QFontMetricsF(self._font)
-        w, h = int(fm.horizontalAdvance(text) + 40), 34
+        room = max(120, self.parentWidget().width() - 120)  # long track titles end in an ellipsis
+        self.text = fm.elidedText(text, Qt.TextElideMode.ElideRight, room - 40)
+        w, h = int(fm.horizontalAdvance(self.text) + 40), 34
         self.resize(w, h)
         self._place()
         self.show()
@@ -111,9 +111,9 @@ class Toast(QWidget):
         self._run(0.0)
 
     def paintEvent(self, _e):
-        t = self.theme
-        if t is None or self._t <= 0:
+        if self._t <= 0:
             return
+        t = active()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(min(1.0, self._t * 1.4))

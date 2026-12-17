@@ -1,13 +1,12 @@
-"""The main window: wires editor, preview, chrome, files and settings together."""
+"""The main window: wires editor, preview, dock, radio, files and settings together."""
 from __future__ import annotations
 
-import html as htmllib
+import functools
 import re
-import sys
 from pathlib import Path
 
 from ._qt import *  # noqa: F401,F403  (shared Qt names)
-from . import APP_NAME, APP_VERSION, ORG_NAME
+from . import APP_NAME, APP_VERSION, ORG_NAME, SUPPORT_URL
 from .theme import *  # noqa: F401,F403
 from .chrome import *  # noqa: F401,F403
 from .editor import *  # noqa: F401,F403
@@ -15,24 +14,40 @@ from .render import *  # noqa: F401,F403
 from .welcome import *  # noqa: F401,F403
 from . import motion
 from .motion import Crossfade, Toast
+from .radio import STATIONS, Radio, StationButton
 from .session import Session
 
-# --------------------------------------------------------------------------- #
-# Main window
-# --------------------------------------------------------------------------- #
-VIEW_TIPS = ["Writing only. Click for side-by-side preview", "Side by side. Click for the finished page", "Finished page. Click to go back to writing"]
-VIEW_NAMES = ["Writing", "Side by side", "Finished page"]
+VIEWS = (
+    ("Writing", "Writing only. Click for side-by-side preview"),
+    ("Side by side", "Side by side. Click for the finished page"),
+    ("Finished page", "Finished page. Click to go back to writing"),
+)
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp"}
 MD_FILTER = "Markdown (*.md *.markdown *.mdown);;Text (*.txt);;All files (*)"
+RE_WORD = re.compile(r"[\w'\u2019-]+")
+
+# Writing commands. One row feeds the dock button, the keyboard shortcut and
+# the tooltip, so the three can never disagree.
+#   (icon, label, shortcut, dock group, what it does, more words for the tooltip)
+FORMATS = (
+    ("bold", "Bold", "Ctrl+B", 0, lambda e: e.wrap("**"), ""),
+    ("italic", "Italic", "Ctrl+I", 0, lambda e: e.wrap("*"), ""),
+    ("strike", "Strikethrough", "Ctrl+Shift+X", 0, lambda e: e.wrap("~~"), ""),
+    ("heading", "Heading", "Ctrl+H", 0, MdEdit.cycle_heading, ": each click goes one level smaller"),
+    ("quote", "Quote", "Ctrl+Shift+Q", 1, lambda e: e.toggle_prefix("> "), ""),
+    ("list", "List", "Ctrl+Shift+L", 1, lambda e: e.toggle_prefix("- "), ""),
+    ("code", "Code", "Ctrl+Shift+C", 1, MdEdit.insert_code, ""),
+    ("link", "Link", "Ctrl+K", 1, MdEdit.insert_link, ""),
+    ("highlight", "Highlight", "Ctrl+Shift+H", 2, lambda e: e.wrap("=="), ""),
+)
+# As the dock runs out of room, these step out first. Each stays in the menu
+# and keeps its shortcut.
+DOCK_TRIMS = (("readtime",), ("code", "link"), ("strike", "quote"), ("stats",))
+DOCK_BUTTON = (36, 34)
 
 
-class MainWindow(Rounded, QWidget):
+class MainWindow(Frameless, Rounded, QWidget):
     render_requested = Signal(int, str, str, str)
-
-    # Margin around the content that acts as the resize border. Windows gets
-    # native resize edges from WM_NCHITTEST; elsewhere the window manager is
-    # asked to resize via startSystemResize (X11, Wayland and macOS).
-    EDGE = 1 if IS_WIN else 5
 
     def __init__(self, path: str | None = None):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
@@ -44,23 +59,22 @@ class MainWindow(Rounded, QWidget):
         self.setAcceptDrops(True)
         self.setMouseTracking(True)  # cursor feedback on the resize border
 
-        self.settings = QSettings(ORG_NAME, APP_NAME)
+        self.session = s = Session(QSettings(ORG_NAME, APP_NAME))
         self.path: Path | None = None
         self.view_mode = 0
         self._was_max = False
-        self._compact = None
+        self._narrow = None
+        self._dock_hidden: set[str] = {"?"}  # nothing fitted yet: the first fit applies everything
+        self._loading = False
+        self._count = (0, 0, False)  # words, characters, from a selection
+        self._rest_at = QPoint()
         self.welcome: WelcomeOverlay | None = None
-        self.session = Session(self.settings)
-        motion.REDUCED["on"] = motion.REDUCED["on"] or self.settings.value("animations", True) in (False, "false")
+        motion.REDUCED["on"] = motion.REDUCED["on"] or not s.flag("animations")
         self._ready = False  # no transitions while the window is being built
-        self._welcome_pending = not (path and Path(path).is_file()) and self.settings.value("welcome", True) not in (False, "false")
-        self.theme = LIGHT if self.settings.value("theme", "dark") == "light" else DARK
-        try:
-            pt = float(self.settings.value("font_pt", 13.5))
-        except (TypeError, ValueError):
-            pt = 13.5
+        self._welcome_pending = not (path and Path(path).is_file()) and s.flag("welcome")
+        use_theme(LIGHT if s.text("theme", "dark") == "light" else DARK)
 
-        self.titlebar = TitleBar(self)
+        self.titlebar = self.caption = TitleBar(self)
         self.editor = MdEdit()
         self.preview = Preview()
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -70,7 +84,8 @@ class MainWindow(Rounded, QWidget):
         self.splitter.addWidget(self.preview)
         self.findbar = FindBar(self.editor)
         self.findbar.hide()
-        self.footer = self._build_footer()
+        self.radio = Radio(s, self)
+        self.footer = self._build_dock()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(*(self.EDGE,) * 4)
@@ -85,27 +100,27 @@ class MainWindow(Rounded, QWidget):
             w.setCursor(Qt.CursorShape.ArrowCursor)
         self.waves = WaveOverlay(self)
         self.splitter.installEventFilter(self)
+        for view in (self.editor.viewport(), self.preview.viewport()):
+            view.setMouseTracking(True)  # a moving mouse brings the resting dock back
+            view.installEventFilter(self)
 
         self._build_actions()
         # Expensive work (preview render, word count) waits for a pause in
         # typing; the pause grows with the document so big files stay snappy.
-        self.pv_timer = QTimer(self, singleShot=True, interval=160)
-        self.pv_timer.timeout.connect(self.refresh_preview)
-        self.wc_timer = QTimer(self, singleShot=True, interval=120)
-        self.wc_timer.timeout.connect(self.update_words)
+        self.pv_timer = self._timer(160, self.refresh_preview)
+        self.wc_timer = self._timer(120, self.update_words)
         # Relabelling the footer forces a layout pass, so even the line/column
         # readout is coalesced: one update per burst of keys, not per key.
-        self.pos_timer = QTimer(self, singleShot=True, interval=45)
-        self.pos_timer.timeout.connect(self.update_position)
+        self.pos_timer = self._timer(45, self.update_position)
         # Unsaved writing is copied to disk a moment after you stop typing, so a
         # crash, power cut or forced restart never costs more than a sentence.
-        self.draft_timer = QTimer(self, singleShot=True, interval=1500)
-        self.draft_timer.timeout.connect(self._save_draft)
+        self.draft_timer = self._timer(1500, self._save_draft)
+        # Once the writer is typing, the floating dock steps back.
+        self.rest_timer = self._timer(900, self._rest_dock)
 
-        # Background Markdown conversion; only the newest request is shown.
+        # Background Markdown conversion; only the newest page is shown.
         self._rseq = 0
-        self._html_src: str | None = None
-        self._html = ""
+        self._pending_key = None
         self._rthread = QThread(self)
         self._worker = RenderWorker()
         self._worker.moveToThread(self._rthread)
@@ -114,29 +129,33 @@ class MainWindow(Rounded, QWidget):
         self.preview.dispose = self._dispose_doc
         self._rthread.start()
 
-        self.editor.textChanged.connect(self._text_changed)
-        self.editor.cursorPositionChanged.connect(self.pos_timer.start)
-        self.editor.selectionChanged.connect(self.wc_timer.start)
-        self.editor.verticalScrollBar().valueChanged.connect(self._sync_scroll)
-        self.editor.document().modificationChanged.connect(self._update_title)
+        e = self.editor
+        e.textChanged.connect(self._text_changed)
+        e.cursorPositionChanged.connect(self.pos_timer.start)
+        e.selectionChanged.connect(self.wc_timer.start)
+        e.verticalScrollBar().valueChanged.connect(self._sync_scroll)
+        e.document().modificationChanged.connect(self._update_title)
+        self.radio.notice.connect(self.notify)
 
         tb = self.titlebar
         tb.b_new.clicked.connect(lambda _=False: self.new_file())
         tb.b_open.clicked.connect(lambda _=False: self.open_dialog())
         tb.b_save.clicked.connect(lambda _=False: self.save())
         tb.b_view.clicked.connect(lambda _=False: self.cycle_view())
-        self.b_focus.clicked.connect(lambda checked=False: self.set_focus_mode(checked))
         tb.b_theme.clicked.connect(lambda _=False: self.toggle_theme())
         tb.b_menu.clicked.connect(lambda _=False: self.show_menu())
         tb.b_outline.clicked.connect(lambda _=False: self.show_outline())
+        self.b_focus.clicked.connect(lambda checked=False: self.set_focus_mode(checked))
 
         QShortcut(QKeySequence("Escape"), self, activated=self._escape)
+        for key, fn in ((Qt.Key.Key_MediaTogglePlayPause, self.radio.toggle), (Qt.Key.Key_MediaNext, self.radio.next), (Qt.Key.Key_MediaStop, self.radio.stop)):
+            QShortcut(QKeySequence(key), self, activated=fn)
 
-        self.editor.set_font_pt(pt)
-        self.apply_theme(self.theme)
+        e.set_font_pt(s.number("font_pt", 13.5))
+        self.apply_theme(active())
         self.set_view(0)
 
-        geo = self.settings.value("geometry")
+        geo = s.settings.value("geometry")
         if geo is not None:
             try:
                 self.restoreGeometry(geo)
@@ -148,6 +167,11 @@ class MainWindow(Rounded, QWidget):
         self.update_stats()
         self._ready = True
 
+    def _timer(self, ms: int, fn) -> QTimer:
+        t = QTimer(self, singleShot=True, interval=ms)
+        t.timeout.connect(fn)
+        return t
+
     def _restore_start(self, path: str | None):
         """Start where the writer left off: the file they asked for, else any
         unsaved writing from last time, else the last file, else the welcome page."""
@@ -157,25 +181,20 @@ class MainWindow(Rounded, QWidget):
         draft = self.session.load_draft()
         if draft is not None:
             text, dpath = draft
-            self.path = dpath if dpath and dpath.parent.is_dir() else None
-            self.editor.setPlainText(text)
-            self.editor.document().clearUndoRedoStacks()
-            self.editor.document().setModified(True)
+            self._load(text, dpath if dpath and dpath.parent.is_dir() else None, modified=True)
             self._welcome_pending = False
             QTimer.singleShot(600, lambda: self.notify("Unsaved writing recovered"))
             return
         last = self.session.recent()
-        if last and self.settings.value("reopen", True) not in (False, "false"):
+        if last and self.session.flag("reopen"):
             self.open_path(last[0])
             self._welcome_pending = False
             return
-        self.editor.setPlainText(WELCOME)
-        self.editor.document().setModified(False)
-        self.editor.document().clearUndoRedoStacks()
+        self._load(WELCOME, None)
 
     # ---- feedback ----
     def notify(self, text: str):
-        self.toast.show_message(text, self.theme)
+        self.toast.show_message(text)
 
     def toast_bottom(self) -> int:
         if not self.footer.isVisible():
@@ -186,19 +205,19 @@ class MainWindow(Rounded, QWidget):
 
     # ---- overlays and adaptive layout ----
     def eventFilter(self, obj, e):
-        if obj is self.splitter and e.type() in (QEvent.Type.Resize, QEvent.Type.Move):
-            self._place_overlays()
+        et = e.type()
+        if obj is self.splitter:
+            if et in (QEvent.Type.Resize, QEvent.Type.Move):
+                self._place_overlays()
+        elif et == QEvent.Type.MouseMove and self.footer.presence < 1:
+            if (e.globalPosition().toPoint() - self._rest_at).manhattanLength() > 8:  # a real move, not a tremor
+                self.footer.wake()
         return super().eventFilter(obj, e)
 
     def _place_overlays(self):
         self.waves.place(self.splitter.geometry())
         self.waves.raise_()
-        if self.footer.floating:
-            area = self.splitter.geometry()
-            w = min(self.footer.sizeHint().width(), area.width() - 24)
-            h = self.footer.height()
-            self.footer.setGeometry(area.center().x() - w // 2 + 1, area.bottom() - h - 6, w, h)
-            self.footer.raise_()
+        self._layout_dock()
         if self.toast.isVisible():
             self.toast._place()
             self.toast.raise_()
@@ -210,24 +229,20 @@ class MainWindow(Rounded, QWidget):
             self.welcome.raise_()
             self.waves.raise_()
 
-    def _adapt(self):
-        """Trim chrome as the window narrows so nothing collides or clips."""
-        w = self.width()
-        compact = 0 if w >= 900 else 1 if w >= 720 else 2
-        if compact == self._compact:
+    def _adapt_title(self):
+        """Narrow windows keep the title bar to the essentials."""
+        narrow = self.width() < 720
+        if narrow == self._narrow:
             return
-        self._compact = compact
-        self.titlebar.title.setVisible(compact < 2)
+        self._narrow = narrow
+        self.titlebar.title.setVisible(not narrow)
+        self.titlebar.b_outline.setVisible(not narrow)
         self._update_title()
-        self.titlebar.b_outline.setVisible(compact < 2)
-        for b in self.fmt_buttons[6:8]:  # code and link stay in the shortcuts and menu
-            b.setVisible(compact < 2)
-        self.update_words()
 
     def play_welcome(self):
         if self.welcome is not None:
             return
-        self.welcome = WelcomeOverlay(self, self.theme)
+        self.welcome = WelcomeOverlay(self)
         self.welcome.finished.connect(self._welcome_done)
         self._place_overlays()
         self.welcome.start()
@@ -237,80 +252,96 @@ class MainWindow(Rounded, QWidget):
         self.welcome = None
         self.editor.setFocus()
 
-    def _set_welcome_on_start(self, on: bool):
-        self.settings.setValue("welcome", bool(on))
-
-    # ---- construction helpers ----
-    def _build_footer(self) -> DockBar:
-        """The writing tools, in three groups: text style, blocks, and the two
-        reading aids (highlight and focus). Words and reading time on the right."""
+    # ---- the dock ----
+    def _build_dock(self) -> DockBar:
+        """The writing tools in groups (text style, blocks, reading aids, music),
+        with words and reading time at the end."""
         bar = DockBar()
-        lay = bar.row
-        e = self.editor
-        self.fmt_buttons, self.fmt_dividers = [], []
-        groups = [
-            [
-                ("bold", "Bold  (Ctrl+B)", lambda: e.wrap("**")),
-                ("italic", "Italic  (Ctrl+I)", lambda: e.wrap("*")),
-                ("strike", "Strikethrough  (Ctrl+Shift+X)", lambda: e.wrap("~~")),
-                ("heading", "Heading: each click goes one level smaller  (Ctrl+H)", e.cycle_heading),
-            ],
-            [
-                ("quote", "Quote  (Ctrl+Shift+Q)", lambda: e.toggle_prefix("> ")),
-                ("list", "List  (Ctrl+Shift+L)", lambda: e.toggle_prefix("- ")),
-                ("code", "Code  (Ctrl+Shift+C)", e.insert_code),
-                ("link", "Link  (Ctrl+K)", e.insert_link),
-            ],
-            [("highlight", "Highlight  (Ctrl+Shift+H)", lambda: e.wrap("=="))],
-        ]
-        for gi, group in enumerate(groups):
-            if gi:
-                d = Divider()
-                lay.addWidget(d)
-                self.fmt_dividers.append(d)
-            for kind, tip, fn in group:
-                b = IconButton(kind, tip, (36, 34), icon_px=17)
-                b.clicked.connect(lambda _=False, f=fn: f())
-                lay.addWidget(b)
-                self.fmt_buttons.append(b)
-        self.b_focus = IconButton("focus", "Focus: dim everything but the paragraph you are writing  (Ctrl+Shift+F)", (36, 34), checkable=True, icon_px=17)
-        lay.addWidget(self.b_focus)
-        self.bar_stretch = QWidget()
-        self.bar_stretch.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.bar_stretch.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        lay.addWidget(self.bar_stretch)
-        self.stats_divider = Divider()
-        self.stats_divider.hide()  # only the floating pill needs it
-        lay.addWidget(self.stats_divider)
+        row = bar.row
+        self.dock_items: dict[str, QWidget] = {}
+        group = 0
+        for kind, label, key, g, fn, more in FORMATS:
+            if g != group:
+                row.addWidget(Divider())
+                group = g
+            b = IconButton(kind, f"{label}{more}  ({key})", DOCK_BUTTON, icon_px=17, radius=None)
+            b.clicked.connect(lambda _=False, f=fn: f(self.editor))
+            row.addWidget(b)
+            self.dock_items[kind] = b
+        self.b_focus = IconButton("focus", "Focus: dim everything but the paragraph you are writing  (Ctrl+Shift+F)", DOCK_BUTTON, checkable=True, icon_px=17, radius=None)
+        row.addWidget(self.b_focus)
+        row.addWidget(Divider())
+        for st in STATIONS.values():
+            row.addWidget(StationButton(self.radio, st))
+        self.dock_stretch = QWidget()  # docked: pushes the words to the right edge
+        self.dock_stretch.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.dock_stretch.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        row.addWidget(self.dock_stretch)
+        self.stats_divider = Divider()  # floating: a hairline before the words instead
+        row.addWidget(self.stats_divider)
         self.lbl_words = QLabel("")
         self.lbl_words.setObjectName("stat")
-        lay.addSpacing(6)
-        lay.addWidget(self.lbl_words)
-        lay.addSpacing(6)
+        row.addSpacing(6)
+        row.addWidget(self.lbl_words)
+        row.addSpacing(6)
+        self.dock_items["stats"] = self.lbl_words
         return bar
 
-    def _bar_mode(self):
-        """Maximised: the bar floats as a pill over the page. Otherwise it docks."""
-        if not hasattr(self, "bar_stretch"):
-            return
-        floating = self.isMaximized() and not self.isFullScreen()
-        if floating == self.footer.floating:
-            return
-        root = self.layout()
-        if floating:
-            root.removeWidget(self.footer)
-            self.footer.set_floating(True)
-            self.footer.show()
-        else:
-            self.footer.set_floating(False)
-            root.insertWidget(root.indexOf(self.findbar) + 1, self.footer)
-        self.bar_stretch.setVisible(not floating)
-        self.stats_divider.setVisible(floating)
-        self.footer.adjustSize()
-        pad = self.footer.height() - DockBar.SHADOW + 8 if floating else 0
+    def _dock_mode(self):
+        """Floating pill over the page (the default) or a strip along the bottom."""
+        floating = self.session.flag("floating_bar")
+        if floating != self.footer.floating:
+            root = self.layout()
+            if floating:
+                root.removeWidget(self.footer)
+                self.footer.set_floating(True)
+                if not self.isFullScreen():
+                    self.footer.show()
+            else:
+                self.footer.set_floating(False)
+                root.insertWidget(root.indexOf(self.findbar) + 1, self.footer)
+            self.dock_stretch.setVisible(not floating)
+            self._dock_hidden = {"?"}  # force a full re-fit
+        self._apply_page_pad()
+        self._layout_dock()
+
+    def _apply_page_pad(self):
+        pad = self.footer.page_pad() if not self.footer.isHidden() else 0
         self.editor.set_bottom_pad(pad)
         self.preview.set_bottom_pad(pad)
 
+    def _layout_dock(self):
+        if not self.footer.floating:
+            self._fit_dock(self.width() - 2 * self.layout().contentsMargins().left())
+            return
+        area = self.splitter.geometry()
+        room = area.width() - 24
+        self._fit_dock(room)
+        w = min(self.footer.sizeHint().width(), room)
+        y = area.bottom() + 1 - DockBar.GAP - DockBar.PILL_H - DockBar.SHADOW
+        self.footer.setGeometry(area.center().x() - w // 2 + 1, y, w, self.footer.height())
+        self.footer.raise_()
+
+    def _fit_dock(self, room: int):
+        """Show as much of the dock as fits; DOCK_TRIMS says what goes first."""
+        for level in range(len(DOCK_TRIMS) + 1):
+            hidden = {name for trim in DOCK_TRIMS[:level] for name in trim}
+            if hidden != self._dock_hidden:
+                self._dock_hidden = hidden
+                for name, w in self.dock_items.items():
+                    w.setVisible(name not in hidden)
+                self.stats_divider.setVisible(self.footer.floating and "stats" not in hidden)
+                self._set_words_label()
+                self.footer.row.invalidate()
+            if self.footer.sizeHint().width() <= room:
+                return
+
+    def _rest_dock(self):
+        self._rest_at = QCursor.pos()
+        if self.session.flag("dock_rests"):
+            self.footer.rest()
+
+    # ---- commands, menus ----
     def _act(self, text, fn, key=None) -> QAction:
         a = QAction(text, self)
         if key:
@@ -319,8 +350,15 @@ class MainWindow(Rounded, QWidget):
         self.addAction(a)
         return a
 
+    def _toggle(self, text: str, key: str, on_change=None) -> QAction:
+        """A remembered on/off preference."""
+        a = QAction(text, self, checkable=True)
+        a.setChecked(self.session.flag(key))
+        a.toggled.connect(lambda on: (self.session.put(key, bool(on)), on_change and on_change(on)))
+        return a
+
     def _build_actions(self):
-        e = self.editor
+        e, r = self.editor, self.radio
         self.a_new = self._act("New", self.new_file, "Ctrl+N")
         self.a_open = self._act("Open\u2026", self.open_dialog, "Ctrl+O")
         self.a_save = self._act("Save", self.save, "Ctrl+S")
@@ -328,6 +366,7 @@ class MainWindow(Rounded, QWidget):
         self.a_export = self._act("Export as HTML\u2026", self.export_html, "Ctrl+Shift+E")
         self.a_pdf = self._act("Export as PDF\u2026", self.export_pdf, "Ctrl+Shift+D")
         self.a_find = self._act("Find\u2026", self.findbar.open_bar, "Ctrl+F")
+        self.a_outline = self._act("Outline\u2026", self.show_outline, "Ctrl+Shift+O")
         self.a_zin = self._act("Larger text", lambda: self.zoom(1), "Ctrl+=")
         self.a_zout = self._act("Smaller text", lambda: self.zoom(-1), "Ctrl+-")
         self.a_zreset = self._act("Reset text size", lambda: self.zoom(0), "Ctrl+0")
@@ -335,29 +374,31 @@ class MainWindow(Rounded, QWidget):
         self.a_view = self._act("Cycle preview", self.cycle_view, "Ctrl+Shift+P")
         self.a_theme = self._act("Switch light / dark", self.toggle_theme, "Ctrl+Shift+T")
         self.a_zen = self._act("Distraction-free window", self.toggle_zen, "F11")
+        self.a_music = self._act("Play or pause music", r.toggle, "Ctrl+Shift+M")
+        self.a_next = self._act("Next track", r.next)
+        self.a_stop = self._act("Stop music", r.stop)
+        self.a_stations = [self._act(st.title, functools.partial(r.play, st.key)) for st in STATIONS.values()]
         self.a_welcome = self._act("Play welcome animation", self.play_welcome)
-        self.a_welcome_start = QAction("Welcome animation at start", self, checkable=True)
-        self.a_welcome_start.setChecked(self.settings.value("welcome", True) not in (False, "false"))
-        self.a_welcome_start.toggled.connect(self._set_welcome_on_start)
-        self.a_outline = self._act("Outline\u2026", self.show_outline, "Ctrl+Shift+O")
-        self.a_anim = QAction("Animations", self, checkable=True)
-        self.a_anim.setChecked(not motion.REDUCED["on"])
-        self.a_anim.toggled.connect(self._set_animations)
-        self.a_reopen = QAction("Reopen last file at start", self, checkable=True)
-        self.a_reopen.setChecked(self.settings.value("reopen", True) not in (False, "false"))
-        self.a_reopen.toggled.connect(lambda on: self.settings.setValue("reopen", bool(on)))
+        self.a_support = self._act("Support Raining Md\u2026", self.support)
         self.a_about = self._act("About Raining Md", self.about)
         self.a_quit = self._act("Quit", self.close, "Ctrl+Q")
-        # Formatting shortcuts (buttons live in the footer)
-        self._act("Bold", lambda: e.wrap("**"), "Ctrl+B")
-        self._act("Italic", lambda: e.wrap("*"), "Ctrl+I")
-        self._act("Strikethrough", lambda: e.wrap("~~"), "Ctrl+Shift+X")
-        self._act("Heading", e.cycle_heading, "Ctrl+H")
-        self._act("Quote", lambda: e.toggle_prefix("> "), "Ctrl+Shift+Q")
-        self._act("List", lambda: e.toggle_prefix("- "), "Ctrl+Shift+L")
-        self._act("Code", e.insert_code, "Ctrl+Shift+C")
-        self._act("Link", e.insert_link, "Ctrl+K")
-        self.a_highlight = self._act("Highlight", lambda: e.wrap("=="), "Ctrl+Shift+H")
+        self.prefs = [
+            self._toggle("Floating toolbar", "floating_bar", lambda _on: self._dock_mode()),
+            self._toggle("Fade toolbar while typing", "dock_rests", lambda on: on or self.footer.wake()),
+            self._toggle("Reopen last file at start", "reopen"),
+            self._toggle("Welcome animation at start", "welcome"),
+            self._toggle("Animations", "animations", lambda on: motion.REDUCED.update(on=not on)),
+        ]
+        for _kind, label, key, _g, fn, _more in FORMATS:  # shortcuts for the dock's tools
+            self._act(label, functools.partial(fn, e), key)
+
+    def _submenu(self, parent: QMenu, title: str, items) -> QMenu:
+        m = RoundMenu(parent)
+        m.setTitle(title)
+        for a in items:
+            m.addSeparator() if a is None else m.addAction(a)
+        parent.addMenu(m)
+        return m
 
     def show_menu(self):
         m = RoundMenu(self)
@@ -374,56 +415,37 @@ class MainWindow(Rounded, QWidget):
             rm.addSeparator()
             rm.addAction("Clear list", self.session.clear_recent)
             m.addMenu(rm)
-        for a in (self.a_save, self.a_saveas, self.a_export, self.a_pdf):
+        for a in (self.a_save, self.a_saveas, self.a_export, self.a_pdf, None, self.a_find, self.a_outline, None):
+            m.addSeparator() if a is None else m.addAction(a)
+        r = self.radio
+        self.a_music.setText({"playing": "Pause music", "paused": "Resume music"}.get(r.state, "Play music"))
+        playing = r.state != "off"
+        self.a_next.setEnabled(playing)
+        self.a_stop.setEnabled(playing)
+        self._submenu(m, "Music", [*self.a_stations, None, self.a_music, self.a_next, self.a_stop])
+        self._submenu(m, "View", [self.a_focus, self.a_view, self.a_theme, self.a_zen, None, self.a_zin, self.a_zout, self.a_zreset])
+        self._submenu(m, "Preferences", [*self.prefs, None, self.a_welcome])
+        m.addSeparator()
+        for a in (self.a_support, self.a_about, self.a_quit):
             m.addAction(a)
-        m.addSeparator()
-        m.addAction(self.a_find)
-        m.addAction(self.a_outline)
-        m.addSeparator()
-        for a in (self.a_zin, self.a_zout, self.a_zreset):
-            m.addAction(a)
-        m.addSeparator()
-        for a in (self.a_focus, self.a_view, self.a_theme, self.a_zen):
-            m.addAction(a)
-        m.addSeparator()
-        m.addAction(self.a_welcome)
-        m.addAction(self.a_welcome_start)
-        m.addAction(self.a_reopen)
-        m.addAction(self.a_anim)
-        m.addAction(self.a_about)
-        m.addAction(self.a_quit)
         btn = self.titlebar.b_menu
-        pos = btn.mapToGlobal(QPoint(btn.width() - m.sizeHint().width(), btn.height() + 4))
-        m.exec(pos)
+        m.exec(btn.mapToGlobal(QPoint(btn.width() - m.sizeHint().width(), btn.height() + 4)))
+        m.deleteLater()
 
     # ---- theme and view ----
     def apply_theme(self, t: Theme):
         if self._ready and self.isVisible() and not motion.REDUCED["on"]:
             Crossfade(self).run()  # dissolve from the old page to the new one
-        self.theme = t
+        use_theme(t)
         QApplication.instance().setStyleSheet(QSS.substitute(theme_tokens(t)))
-        for w in self.findChildren(Bar) + [self.footer]:
-            w.theme = t
-            w.update()
-        for b in self.findChildren(IconButton) + self.findChildren(BrandMark) + self.findChildren(Divider):
-            b.theme = t
-            b.update()
-        self.waves.set_theme(t)
-        if self.welcome is not None:
-            self.welcome.theme = t
-            self.welcome.update()
         self.editor.apply_theme(t)
         self.refresh_preview()
-        self.update()
-        self.settings.setValue("theme", t.name)
+        self.update()  # every painted widget reads the active theme
+        self.session.put("theme", t.name)
 
     def toggle_theme(self):
-        self.apply_theme(LIGHT if self.theme is DARK else DARK)
-        self.notify("Light" if self.theme is LIGHT else "Dark")
-
-    def _set_animations(self, on: bool):
-        motion.REDUCED["on"] = not on
-        self.settings.setValue("animations", bool(on))
+        self.apply_theme(LIGHT if active() is DARK else DARK)
+        self.notify("Light" if active() is LIGHT else "Dark")
 
     def set_view(self, mode: int):
         prev, self.view_mode = self.view_mode, mode
@@ -445,11 +467,12 @@ class MainWindow(Rounded, QWidget):
             self.preview.setVisible(mode != 0)
             if mode == 1:
                 self.splitter.setSizes([1, 1])
+        name, tip = VIEWS[mode]
         if self._ready:
-            self.notify(VIEW_NAMES[mode])
+            self.notify(name)
         b = self.titlebar.b_view
         b.mode = mode
-        b.setToolTip(native_keys(VIEW_TIPS[mode] + "  (Ctrl+Shift+P)"))
+        b.setToolTip(native_keys(tip + "  (Ctrl+Shift+P)"))
         b.setChecked(False)
         b.update()
         self.refresh_preview()
@@ -470,6 +493,9 @@ class MainWindow(Rounded, QWidget):
         self.draft_timer.start()
         self.wc_timer.setInterval(120 if n < 30_000 else 300 if n < 300_000 else 800)
         self.wc_timer.start()
+        typing = self._ready and not self._loading and self.editor.hasFocus()
+        if typing and self.footer.floating and self.footer.presence >= 1 and not self.rest_timer.isActive():
+            self.rest_timer.start()
         if self.view_mode:  # no preview on screen, no rendering
             self.pv_timer.setInterval(160 if n < 30_000 else 400 if n < 300_000 else 1000)
             self.pv_timer.start()
@@ -483,15 +509,15 @@ class MainWindow(Rounded, QWidget):
     def refresh_preview(self):
         if self.view_mode == 0:
             return
-        text, pt = self.editor.toPlainText(), self._preview_pt()
-        base = self._base_url()
-        key = (text, self.theme.name, round(pt, 2), base)
-        if key == self.preview._key:
+        t, pt, base = active(), round(self._preview_pt(), 2), self._base_url()
+        text = self.editor.toPlainText()
+        key = (text, t.name, pt, base)
+        if self.preview.is_current(key):
             return
         self._rseq += 1
         self._pending_key = key
-        # Fonts are resolved here, on the GUI thread; the worker builds the page.
-        self.render_requested.emit(self._rseq, text, preview_css(self.theme, pt), base)
+        # Fonts are resolved here, on the GUI thread; the worker converts and builds the page.
+        self.render_requested.emit(self._rseq, text, preview_css(t, pt), base)
 
     def _dispose_doc(self, doc):
         """Tearing down a long page takes as long as building it, so that also
@@ -500,8 +526,7 @@ class MainWindow(Rounded, QWidget):
         doc.moveToThread(self._rthread)
         doc.deleteLater()
 
-    def _rendered(self, seq: int, text: str, html: str, doc):
-        self._html_src, self._html = text, html
+    def _rendered(self, seq: int, doc):
         if seq != self._rseq or self.view_mode == 0:
             self._dispose_doc(doc)  # a newer request is on its way, or the preview is hidden
             return
@@ -517,7 +542,7 @@ class MainWindow(Rounded, QWidget):
     def zoom(self, step: int):
         pt = 13.5 if step == 0 else min(28.0, max(9.0, self.editor.font_pt + step))
         self.editor.set_font_pt(pt)
-        self.settings.setValue("font_pt", pt)
+        self.session.put("font_pt", pt)
         self.refresh_preview()
         self.notify(f"Text size {round(pt / 13.5 * 100)}%")
 
@@ -531,6 +556,7 @@ class MainWindow(Rounded, QWidget):
             self.titlebar.hide()
             self.footer.hide()
             self.showFullScreen()
+        self._apply_page_pad()
         self.editor.setFocus()
 
     def toggle_max(self):
@@ -545,8 +571,6 @@ class MainWindow(Rounded, QWidget):
             self.toggle_zen()
 
     # ---- statistics and title ----
-    RE_WORD = re.compile(r"[\w'\u2019-]+")
-
     def update_stats(self):
         self.update_words()
         self.update_position()
@@ -557,22 +581,28 @@ class MainWindow(Rounded, QWidget):
         self._stats_tip()
 
     def _stats_tip(self):
-        self.lbl_words.setToolTip(f"{getattr(self, '_chars', 0):,} characters\n{getattr(self, '_pos_text', '')}")
+        words, chars, _ = self._count
+        mins = max(1, round(words / 230)) if words else 0
+        read = f"\n{mins} min read" if mins else ""
+        self.lbl_words.setToolTip(f"{chars:,} characters{read}\n{getattr(self, '_pos_text', '')}")
 
     def update_words(self):
         sel = self.editor.textCursor().selectedText()
-        text = sel if sel else self.editor.toPlainText()
-        words = sum(1 for _ in self.RE_WORD.finditer(text))
-        self._chars = len(text)
-        mins = 0 if words == 0 else max(1, round(words / 230))
-        label = f"{words:,} word{'' if words == 1 else 's'}" + (" selected" if sel else "")
-        if mins and not sel and self._compact != 2:
-            label += f"  \u00b7  {mins} min read"
-        if label != self.lbl_words.text():
-            self.lbl_words.setText(label)
-            if self.footer.floating:
-                self._place_overlays()  # the pill grows with its label
+        text = sel or self.editor.toPlainText()
+        self._count = (len(RE_WORD.findall(text)), len(text), bool(sel))
+        if self._set_words_label():
+            self._layout_dock()  # the dock grows with its label
         self._stats_tip()
+
+    def _set_words_label(self) -> bool:
+        words, _, sel = self._count
+        label = f"{words:,} word{'' if words == 1 else 's'}" + (" selected" if sel else "")
+        if words and not sel and "readtime" not in self._dock_hidden:
+            label += f"  \u00b7  {max(1, round(words / 230))} min read"
+        if label == self.lbl_words.text():
+            return False
+        self.lbl_words.setText(label)
+        return True
 
     def _update_title(self, *_):
         name = self.path.name if self.path else "Untitled"
@@ -583,7 +613,33 @@ class MainWindow(Rounded, QWidget):
 
     # ---- files ----
     def _confirm(self, title, text, buttons) -> str:
-        return ThemedDialog(self, self.theme, title, text, buttons).ask()
+        return ThemedDialog(self, title, text, buttons).ask()
+
+    def _alert(self, title: str, err: OSError, name: str = ""):
+        detail = str(err.strerror or err)
+        self._confirm(title, f"{name}: {detail}" if name else detail, [("Close", "cancel", True)])
+
+    def _stem(self) -> str:
+        return self.path.stem if self.path else "Untitled"
+
+    def _ask_path(self, title: str, ext: str, filt: str, start: Path | None = None) -> Path | None:
+        start = start or (self.path.parent if self.path else Path.home()) / f"{self._stem()}.{ext}"
+        name, _ = QFileDialog.getSaveFileName(self, title, str(start), filt)
+        return Path(name) if name else None
+
+    def _load(self, text: str, path: Path | None, modified: bool = False):
+        """Put a document on the page: a file, a recovered draft or a blank sheet."""
+        self._remember_position()
+        self.path = path
+        self._loading = True
+        self.editor.setPlainText(text)
+        self._loading = False
+        doc = self.editor.document()
+        doc.clearUndoRedoStacks()
+        doc.setModified(modified)
+        if not modified:
+            self.session.clear_draft()
+        self._update_title()
 
     def maybe_save(self) -> bool:
         if not self.editor.document().isModified():
@@ -602,15 +658,8 @@ class MainWindow(Rounded, QWidget):
         return False
 
     def new_file(self):
-        if not self.maybe_save():
-            return
-        self._remember_position()
-        self.path = None
-        self.editor.clear()
-        self.editor.document().setModified(False)
-        self.editor.document().clearUndoRedoStacks()
-        self.session.clear_draft()
-        self._update_title()
+        if self.maybe_save():
+            self._load("", None)
 
     def open_dialog(self):
         if not self.maybe_save():
@@ -626,42 +675,28 @@ class MainWindow(Rounded, QWidget):
         except UnicodeDecodeError:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError as err:
-            self._confirm("Couldn\u2019t open the file", f"{p.name}: {err.strerror or err}", [("Close", "cancel", True)])
+            self._alert("Couldn\u2019t open the file", err, p.name)
             return
-        self._remember_position()
-        self.path = p
-        self.editor.setPlainText(text)
-        self.editor.document().setModified(False)
-        self.editor.document().clearUndoRedoStacks()
-        self.session.clear_draft()
+        self._load(text, p)
         self.session.add_recent(p)
         # come back to the paragraph you were writing last time
         c = self.editor.textCursor()
         c.setPosition(min(self.session.position(p), len(text)))
         self.editor.setTextCursor(c)
         QTimer.singleShot(0, self.editor.centerCursor)
-        self._update_title()
 
     def save(self) -> bool:
-        if self.path is None:
-            return self.save_as()
-        return self._write(self.path)
+        return self.save_as() if self.path is None else self._write(self.path)
 
     def save_as(self) -> bool:
-        start = str(self.path) if self.path else str(Path.home() / "Untitled.md")
-        name, _ = QFileDialog.getSaveFileName(self, "Save Markdown file", start, MD_FILTER)
-        if not name:
-            return False
-        p = Path(name)
-        if not p.suffix:
-            p = p.with_suffix(".md")
-        return self._write(p)
+        p = self._ask_path("Save Markdown file", "md", MD_FILTER, self.path)
+        return p is not None and self._write(p if p.suffix else p.with_suffix(".md"))
 
     def _write(self, p: Path) -> bool:
         try:
             p.write_text(self.editor.toPlainText(), encoding="utf-8", newline="\n")
         except OSError as err:
-            self._confirm("Couldn\u2019t save the file", f"{p.name}: {err.strerror or err}", [("Close", "cancel", True)])
+            self._alert("Couldn\u2019t save the file", err, p.name)
             return False
         self.path = p
         self.editor.document().setModified(False)
@@ -672,58 +707,35 @@ class MainWindow(Rounded, QWidget):
         return True
 
     def export_html(self):
-        stem = self.path.stem if self.path else "Untitled"
-        start = str((self.path.parent if self.path else Path.home()) / f"{stem}.html")
-        name, _ = QFileDialog.getSaveFileName(self, "Export as HTML", start, "HTML (*.html)")
-        if not name:
+        p = self._ask_path("Export as HTML", "html", "HTML (*.html)")
+        if p is None:
             return
-        css = EXPORT_CSS.substitute(theme_tokens(self.theme))
-        page = (
-            f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-            f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>{htmllib.escape(stem)}</title><style>{css}</style></head>"
-            f"<body><main>{md_to_html(self.editor.toPlainText())}</main></body></html>"
-        )
         try:
-            Path(name).write_text(page, encoding="utf-8")
+            p.write_text(html_page(self.editor.toPlainText(), active(), self._stem()), encoding="utf-8")
         except OSError as err:
-            self._confirm("Couldn\u2019t export", str(err.strerror or err), [("Close", "cancel", True)])
+            self._alert("Couldn\u2019t export", err)
             return
-        self.notify(f"Exported {Path(name).name}")
+        self.notify(f"Exported {p.name}")
 
     def export_pdf(self):
-        from PySide6.QtCore import QMarginsF
-        from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+        p = self._ask_path("Export as PDF", "pdf", "PDF (*.pdf)")
+        if p is not None:
+            write_pdf(str(p), self.editor.toPlainText(), self._stem())
+            self.notify(f"Exported {p.name}")
 
-        stem = self.path.stem if self.path else "Untitled"
-        start = str((self.path.parent if self.path else Path.home()) / f"{stem}.pdf")
-        name, _ = QFileDialog.getSaveFileName(self, "Export as PDF", start, "PDF (*.pdf)")
-        if not name:
-            return
-        # Always print on white paper with dark text, whatever theme is on screen.
-        tokens = theme_tokens(LIGHT)
-        tokens.update(bg="#ffffff", fg="#111111", panel="#f3f3f3", panel2="#ececec", line="#cccccc", soft="#444444")
-        tokens.update(mark="#f6e3a8")
-        tokens.update(
-            ui=css_families(UI_FONTS), read=css_families(READ_FONTS), display=css_families(DISPLAY_FONTS),
-            mono=css_families(MONO_FONTS), body="11", code="9.5", h1="23", h2="17", h3="13.5",
-        )
-        doc = QTextDocument()
-        doc.setHtml(f"<html><head><style>{PREVIEW_CSS.substitute(tokens)}</style></head><body>{md_to_html(self.editor.toPlainText())}</body></html>")
-        w = QPdfWriter(name)
-        w.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
-        w.setPageMargins(QMarginsF(20, 20, 20, 20), QPageLayout.Unit.Millimeter)
-        w.setTitle(stem)
-        doc.print_(w)
-        self.notify(f"Exported {Path(name).name}")
+    def support(self):
+        QDesktopServices.openUrl(QUrl(SUPPORT_URL))
 
     def about(self):
-        self._confirm(
+        r = self._confirm(
             f"{APP_NAME} {APP_VERSION}",
-            "A calm place to write Markdown.\n\nFree and open source. Your files never leave your computer.\n\n"
+            "A calm place to write Markdown.\n\nFree and open source. Your files never leave your computer; "
+            "the radio is the only part that goes online, and only when you press play.\n\n"
             "Made by the Raining Company. Set in Inter, iA Writer Quattro and Literata; icons by Lucide.",
-            [("Close", "cancel", True)],
+            [("Close", "cancel", False), ("Support Raining Md", "support", True)],
         )
+        if r == "support":
+            self.support()
 
     def _save_draft(self):
         if self.editor.document().isModified():
@@ -737,89 +749,22 @@ class MainWindow(Rounded, QWidget):
         if p.is_file() and self.maybe_save():
             self.open_path(p)
 
-    RE_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-
-    def headings(self) -> list[tuple[int, str, int]]:
-        """(level, title, block number) for every heading outside code fences."""
-        out, fence, blk = [], False, self.editor.document().firstBlock()
-        while blk.isValid():
-            line = blk.text()
-            if line.lstrip().startswith(("```", "~~~")):
-                fence = not fence
-            elif not fence and line.startswith("#"):
-                m = self.RE_HEADING.match(line)
-                if m:
-                    out.append((len(m.group(1)), m.group(2), blk.blockNumber()))
-            blk = blk.next()
-        return out
-
     def show_outline(self):
         """Jump to any heading. The one you are inside is marked."""
         m = RoundMenu(self)
-        heads = self.headings()
+        heads = self.editor.headings()
         here = self.editor.textCursor().blockNumber()
         current = max((h for h in heads if h[2] <= here), key=lambda h: h[2], default=None)
         if not heads:
-            a = m.addAction("No headings yet. Start a line with # to add one.")
-            a.setEnabled(False)
+            m.addAction("No headings yet. Start a line with # to add one.").setEnabled(False)
         top = min((h[0] for h in heads), default=1)
         for level, title, num in heads[:60]:
             label = "    " * (level - top) + (title if len(title) < 60 else title[:57] + "\u2026")
             a = m.addAction(("\u25cf  " if (level, title, num) == current else "     ") + label)
-            a.triggered.connect(lambda _=False, n=num: self._goto_block(n))
+            a.triggered.connect(lambda _=False, n=num: self.editor.goto_block(n))
         btn = self.titlebar.b_outline
         m.exec(btn.mapToGlobal(QPoint(0, btn.height() + 4)))
-
-    def _goto_block(self, n: int):
-        blk = self.editor.document().findBlockByNumber(n)
-        c = self.editor.textCursor()
-        c.setPosition(blk.position())
-        self.editor.setTextCursor(c)
-        self.editor.centerCursor()
-        self.editor.setFocus()
-
-    # ---- resize edges (non-Windows) ----
-    def _edges_at(self, pt: QPoint):
-        if IS_WIN or self.isMaximized() or self.isFullScreen():
-            return None
-        b, w, h = self.EDGE + 3, self.width(), self.height()
-        edges = Qt.Edge(0)
-        if pt.x() < b:
-            edges |= Qt.Edge.LeftEdge
-        elif pt.x() >= w - b:
-            edges |= Qt.Edge.RightEdge
-        if pt.y() < b:
-            edges |= Qt.Edge.TopEdge
-        elif pt.y() >= h - b:
-            edges |= Qt.Edge.BottomEdge
-        return edges if edges != Qt.Edge(0) else None
-
-    _EDGE_CURSORS = {
-        "lr": Qt.CursorShape.SizeHorCursor, "tb": Qt.CursorShape.SizeVerCursor,
-        "tlbr": Qt.CursorShape.SizeFDiagCursor, "trbl": Qt.CursorShape.SizeBDiagCursor,
-    }
-
-    def mouseMoveEvent(self, e):
-        edges = self._edges_at(e.position().toPoint())
-        if edges is None:
-            self.unsetCursor()
-        else:
-            l, r = bool(edges & Qt.Edge.LeftEdge), bool(edges & Qt.Edge.RightEdge)
-            t, b = bool(edges & Qt.Edge.TopEdge), bool(edges & Qt.Edge.BottomEdge)
-            key = "tlbr" if (t and l) or (b and r) else "trbl" if (t and r) or (b and l) else "lr" if (l or r) else "tb"
-            self.setCursor(self._EDGE_CURSORS[key])
-        super().mouseMoveEvent(e)
-
-    def mousePressEvent(self, e):
-        edges = self._edges_at(e.position().toPoint())
-        if e.button() == Qt.MouseButton.LeftButton and edges is not None and self.windowHandle():
-            self.windowHandle().startSystemResize(edges)
-            return
-        super().mousePressEvent(e)
-
-    def leaveEvent(self, e):
-        self.unsetCursor()
-        super().leaveEvent(e)
+        m.deleteLater()
 
     def open_external(self, p: Path):
         """A file handed over by the system (Finder, a second launch...)."""
@@ -836,7 +781,8 @@ class MainWindow(Rounded, QWidget):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        imgs = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile() and Path(u.toLocalFile()).suffix.lower() in IMAGE_EXT]
+        files = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        imgs = [f for f in files if f.suffix.lower() in IMAGE_EXT]
         if imgs:  # pictures go into the text as Markdown images, not opened as files
             links = []
             for img in imgs:
@@ -850,44 +796,38 @@ class MainWindow(Rounded, QWidget):
             self.editor.textCursor().insertText("\n".join(links))
             self.notify("Image added" if len(imgs) == 1 else f"{len(imgs)} images added")
             return
-        for url in e.mimeData().urls():
-            if url.isLocalFile() and Path(url.toLocalFile()).is_file():
-                if self.maybe_save():
-                    self.open_path(Path(url.toLocalFile()))
-                break
+        doc = next((f for f in files if f.is_file()), None)
+        if doc is not None and self.maybe_save():
+            self.open_path(doc)
 
     # ---- window plumbing ----
     def closeEvent(self, e):
         if not self.maybe_save():
             e.ignore()
             return
-        self.settings.setValue("geometry", self.saveGeometry())
+        self.session.put("geometry", self.saveGeometry())
         self._remember_position()
+        self.radio.shutdown()
         self._rthread.quit()
         self._rthread.wait(2000)
         e.accept()
 
     def paintEvent(self, _e):
-        flat = self.isMaximized() or self.isFullScreen()
-        self._round_paint(QPainter(self), self.theme.bg, None if flat else self.theme.line)
+        t = active()
+        self._round_paint(QPainter(self), t.bg, None if is_flat(self) else t.line)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._round_apply()
-        if not hasattr(self, "waves"):
-            return
-        self._adapt()
-        self._place_overlays()
+        if hasattr(self, "waves"):
+            self._adapt_title()
+            self._place_overlays()
 
     def changeEvent(self, e):
         if e.type() == QEvent.Type.WindowStateChange:
-            flat = self.isMaximized() or self.isFullScreen()
-            m = 0 if flat else self.EDGE
+            m = 0 if is_flat(self) else self.EDGE
             self.layout().setContentsMargins(m, m, m, m)
-            self._bar_mode()
-            self.titlebar.b_max.kind = "restore" if self.isMaximized() else "max"
-            self.titlebar.b_max.setToolTip("Restore" if self.isMaximized() else "Maximise")
-            self.titlebar.b_max.update()
+            self.titlebar.set_maximised(self.isMaximized())
             self._round_apply()
             self._place_overlays()
             self.update()
@@ -896,45 +836,8 @@ class MainWindow(Rounded, QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self._round_apply()
-        self._bar_mode()
+        self._dock_mode()
         self.editor.setFocus()
         if self._welcome_pending:
             self._welcome_pending = False
             self.play_welcome()  # before the first paint, so the editor never flashes
-
-    def nativeEvent(self, event_type, message):
-        """Windows: native resize edges and a real caption area (Aero Snap, shake, drag-to-maximise)."""
-        if sys.platform == "win32" and bytes(event_type) == b"windows_generic_MSG":
-            import ctypes
-            import ctypes.wintypes as wt
-
-            msg = wt.MSG.from_address(int(message))
-            if msg.message == 0x0084:  # WM_NCHITTEST
-                x = ctypes.c_short(msg.lParam & 0xFFFF).value
-                y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
-                dpr = self.devicePixelRatioF()
-                pt = self.mapFromGlobal(QPoint(round(x / dpr), round(y / dpr)))
-                w, h, b = self.width(), self.height(), 7
-                if not (self.isMaximized() or self.isFullScreen()):
-                    left, right, top, bottom = pt.x() < b, pt.x() >= w - b, pt.y() < b, pt.y() >= h - b
-                    if top and left:
-                        return True, 13
-                    if top and right:
-                        return True, 14
-                    if bottom and left:
-                        return True, 16
-                    if bottom and right:
-                        return True, 17
-                    if left:
-                        return True, 10
-                    if right:
-                        return True, 11
-                    if top:
-                        return True, 12
-                    if bottom:
-                        return True, 15
-                if self.titlebar.isVisible() and 0 <= pt.y() < self.titlebar.height() + 1:
-                    child = self.childAt(pt)
-                    if not isinstance(child, QAbstractButton):
-                        return True, 2  # HTCAPTION
-        return super().nativeEvent(event_type, message)

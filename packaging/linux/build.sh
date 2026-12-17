@@ -29,7 +29,7 @@ echo "=== 1/3  Building the app ==="
 pyinstaller --noconfirm --clean --windowed --strip --name RainingMd \
   --icon assets/icon.png --add-data "assets:assets" \
   --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtWebEngineCore \
-  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module tkinter --exclude-module PySide6.QtNetwork \
+  --exclude-module PySide6.Qt3DCore --exclude-module tkinter --collect-all yt_dlp_ejs \
   --exclude-module numpy --exclude-module PIL --exclude-module yaml --optimize 2 \
   main.py
 python packaging/prune.py dist/RainingMd

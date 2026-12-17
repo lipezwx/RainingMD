@@ -18,6 +18,23 @@ class Session:
         self.dir = Path(base) if base else Path.home() / ".raining-md"
         self.draft_file = self.dir / "draft.json"
 
+    # ---- preferences (QSettings stores booleans as "true"/"false" on some systems) ----
+    def flag(self, key: str, default: bool = True) -> bool:
+        return self.settings.value(key, default) not in (False, "false")
+
+    def number(self, key: str, default: float) -> float:
+        try:
+            return float(self.settings.value(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    def text(self, key: str, default: str = "") -> str:
+        v = self.settings.value(key, default)
+        return v if isinstance(v, str) else default
+
+    def put(self, key: str, value):
+        self.settings.setValue(key, value)
+
     # ---- recent files ----
     def recent(self) -> list[Path]:
         raw = self.settings.value("recent", []) or []

@@ -10,6 +10,10 @@ from PySide6.QtWidgets import QApplication
 
 import installer
 import main as ui
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QWidgetAction
+from rainingmd.chrome import RoundMenu
+from rainingmd.radio import STATIONS, PlayerCard, StationButton, Track
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 SAMPLE = """# Notes from a rainy Tuesday
@@ -39,6 +43,9 @@ def snap(w, name):
     end = time.time() + 0.5  # the preview renders on a background thread
     while time.time() < end:
         QApplication.processEvents()
+    if isinstance(w, ui.MainWindow):
+        w.rest_timer.stop()
+        w.footer.wake(animate=False)  # setting text counts as typing; show it awake
     w.repaint()
     QApplication.processEvents()
     w.grab().save(str(OUT / name))
@@ -78,19 +85,32 @@ def main():
     w.editor.setTextCursor(c)
     w.set_focus_mode(True)
     snap(w, "focus-mode.png")
-    # maximised: the writing tools float as a pill at the bottom
-    w._ready = False
-    w.showMaximized()
-    w.resize(1440, 880)
-    w._bar_mode()
-    w._place_overlays()
-    w.toast.hide()
-    snap(w, "floating-bar.png")
-    w._ready = True
-    w.showNormal()
-    w._bar_mode()  # dock the bar again
-    w.resize(1120, 720)
     w.set_focus_mode(False)
+    # the radio: a station playing, with its player card open above the dock
+    w._ready = False
+    w.toast.hide()
+    w.resize(1280, 800)
+    r = w.radio
+    r.station, r.state = STATIONS["vgm"], "playing"
+    r.track = Track("xxxxxxxxxxx", "Quiet village themes: a calm video game music mix", "sloppyboy radio", 3600)
+    r.changed.emit()
+    snap(w, "floating-bar.png")
+    shot = w.grab()
+    button = next(b for b in w.footer.findChildren(StationButton) if b.station.key == "vgm")
+    menu = RoundMenu(w)
+    act = QWidgetAction(menu)
+    act.setDefaultWidget(PlayerCard(r, menu))
+    menu.addAction(act)
+    menu.adjustSize()
+    top = button.mapTo(w, button.rect().center())
+    QPainter(shot).drawPixmap(top.x() - menu.width() // 2, top.y() - button.height() // 2 - menu.height() - 8, menu.grab())
+    shot.save(str(OUT / "radio.png"))
+    print("saved radio.png")
+    menu.deleteLater()
+    r.station, r.state, r.track = None, "off", None
+    r.changed.emit()
+    w._ready = True
+    w.resize(1120, 720)
     w._ready = False  # no toasts or slides in the remaining shots
     w.set_view(1)
     w.apply_theme(ui.DARK)

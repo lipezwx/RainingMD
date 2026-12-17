@@ -17,12 +17,37 @@ INK = QColor("#0D1311")
 CREAM = QColor("#F8EFCC")
 
 
+HONEY = QColor("#E6B84F")
+
+
 def mix(a: QColor, b: QColor, t: float) -> QColor:
     return QColor(
         round(a.red() + (b.red() - a.red()) * t),
         round(a.green() + (b.green() - a.green()) * t),
         round(a.blue() + (b.blue() - a.blue()) * t),
     )
+
+
+def contrast(a: QColor, b: QColor) -> float:
+    """WCAG 2.2 contrast ratio between two colours (1 to 21)."""
+
+    def lum(c: QColor) -> float:
+        def ch(v: int) -> float:
+            v /= 255
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+        return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue())
+
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable(bg: QColor, fg: QColor, *surfaces: QColor, target: float = 4.6) -> QColor:
+    """The quietest mix of bg toward fg that still reads at `target` on every surface."""
+    t = 0.5
+    while t < 1 and any(contrast(mix(bg, fg, t), s) < target for s in surfaces):
+        t += 0.02
+    return mix(bg, fg, min(t, 1.0))
 
 
 class Theme:
@@ -35,19 +60,41 @@ class Theme:
         self.press = mix(bg, fg, 0.17)
         self.line = mix(bg, fg, 0.15)
         self.dim = mix(bg, fg, 0.30)    # unfocused text in focus mode
-        self.muted = mix(bg, fg, 0.50)  # markup characters, hints
-        self.soft = mix(bg, fg, 0.74)   # idle icons, secondary text
+        self.muted = mix(bg, fg, 0.50)  # markup characters in the editor
+        self.soft = mix(bg, fg, 0.74)   # idle icons
+        # the floating bar, menus and dialogs sit on a slightly lifted surface
+        self.raised = mix(bg, fg, 0.07)
+        # small interface text (word count, hints): WCAG AA on page and bar alike
+        self.subtle = readable(bg, fg, bg, self.raised)
         # ==highlighted== text: a warm honey wash, the one colour that is not
         # ink or cream, so a highlight reads as a highlight in both themes
         self.mark = mix(bg, HONEY, 0.42 if bg.lightness() < 128 else 0.62)
-        # the floating bar and dialogs sit on a slightly lifted surface
-        self.raised = mix(bg, fg, 0.07)
         self.shadow = QColor(0, 0, 0, 120 if bg.lightness() < 128 else 46)
 
 
-HONEY = QColor("#E6B84F")
 DARK = Theme("dark", INK, CREAM)
 LIGHT = Theme("light", CREAM, INK)
+
+# One theme is on screen at a time. Painted widgets read it when they paint,
+# so switching themes is use_theme() plus a repaint: nothing to hand around.
+_ACTIVE = [DARK]
+
+
+def active() -> Theme:
+    return _ACTIVE[0]
+
+
+def use_theme(t: Theme) -> None:
+    _ACTIVE[0] = t
+
+
+# Shape: windows, menus and dialogs share one corner radius, controls another.
+# A row inside a padded surface keeps its corners concentric with the surface
+# (inner radius = outer radius - padding), so nothing looks pinched.
+R_SURFACE = 14
+R_CONTROL = 10
+MENU_PAD = 7
+R_ITEM = R_SURFACE - MENU_PAD
 
 IS_MAC = sys.platform == "darwin"
 IS_WIN = sys.platform == "win32"
@@ -148,14 +195,18 @@ QSS = Template(
     """
 QToolTip { background:$raised; color:$fg; border:1px solid $line; padding:6px 10px; font-size:9pt; }
 QLabel { color:$fg; background:transparent; }
-QLabel#stat { color:$muted; font-size:9pt; }
+QLabel#stat { color:$subtle; font-size:9pt; }
+QLabel#eyebrow { color:$subtle; }
+QLabel#track { color:$fg; font-size:10.5pt; font-weight:600; }
 QPlainTextEdit, QTextBrowser { background:$bg; color:$fg; border:none;
     selection-background-color:$selection; selection-color:$fg; }
-QLineEdit { background:$panel; color:$fg; border:1px solid transparent; border-radius:10px;
+QLineEdit { background:$panel; color:$fg; border:1px solid transparent; border-radius:${r_control}px;
     padding:7px 12px; selection-background-color:$selection; selection-color:$fg; }
 QLineEdit:focus { border:1px solid $line; background:$bg; }
 QSplitter::handle { background:$line; }
-QSizeGrip { background:transparent; }
+QSlider::groove:horizontal { height:4px; border-radius:2px; background:$panel2; }
+QSlider::sub-page:horizontal { border-radius:2px; background:$soft; }
+QSlider::handle:horizontal { width:14px; height:14px; margin:-5px 0; border-radius:7px; background:$fg; }
 QScrollBar:vertical { background:transparent; width:12px; margin:0; }
 QScrollBar::handle:vertical { background:$line; border-radius:3px; min-height:40px; margin:3px 3px 3px 3px; }
 QScrollBar::handle:vertical:hover { background:$muted; }
@@ -165,12 +216,12 @@ QScrollBar::handle:horizontal:hover { background:$muted; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
 QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
-QMenu { background:$raised; color:$fg; border:1px solid $line; border-radius:14px; padding:7px; font-size:10pt; }
-QMenu::item { padding:8px 40px 8px 14px; border-radius:8px; margin:1px 0; }
+QMenu { background:$raised; color:$fg; border:1px solid $line; border-radius:${r_surface}px; padding:${menu_pad}px; font-size:10pt; }
+QMenu::item { padding:8px 40px 8px 14px; border-radius:${r_item}px; margin:1px 0; }
 QMenu::item:selected { background:$hover; color:$fg; }
-QMenu::item:disabled { color:$muted; }
+QMenu::item:disabled { color:$subtle; }
 QMenu::separator { height:1px; background:$line; margin:6px 10px; }
-QPushButton { font-size:10pt; font-weight:500; border-radius:10px; padding:9px 20px; min-width:64px; }
+QPushButton { font-size:10pt; font-weight:500; border-radius:${r_control}px; padding:9px 20px; min-width:64px; }
 QPushButton#primary { background:$fg; color:$bg; border:none; }
 QPushButton#primary:hover { background:$soft; }
 QPushButton#ghost { background:$panel2; color:$fg; border:none; }
@@ -217,10 +268,23 @@ img{max-width:100%}
 )
 
 
+COLOR_TOKENS = ("bg", "fg", "panel", "panel2", "hover", "press", "line", "dim", "muted", "soft", "subtle", "mark", "raised")
+
+
+@functools.lru_cache(maxsize=4)
+def _tokens(t: Theme) -> tuple:
+    out = {k: getattr(t, k).name() for k in COLOR_TOKENS}
+    out.update(selection=selection(t).name(), r_surface=R_SURFACE, r_control=R_CONTROL, r_item=R_ITEM, menu_pad=MENU_PAD)
+    return tuple(out.items())
+
+
 def theme_tokens(t: Theme) -> dict:
-    out = {k: getattr(t, k).name() for k in ("bg", "fg", "panel", "panel2", "hover", "press", "line", "dim", "muted", "soft", "mark", "raised")}
-    out["selection"] = mix(t.bg, t.fg, 0.24).name()
-    return out
+    """Template values for the stylesheets (a fresh dict: callers may override)."""
+    return dict(_tokens(t))
+
+
+def selection(t: Theme) -> QColor:
+    return mix(t.bg, t.fg, 0.24)
 
 
 @functools.lru_cache(maxsize=1)

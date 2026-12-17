@@ -426,10 +426,6 @@ class Wizard(QWidget):
         root.addLayout(body, 1)
         root.addWidget(self.footer)
 
-        for w in self.findChildren(ui.Bar):
-            w.theme = THEME
-        for b in self.findChildren(ui.IconButton):
-            b.theme = THEME
         self.idx = 0
         self.go(0)
 
@@ -643,7 +639,7 @@ class Wizard(QWidget):
 
     def _failed(self, message: str):
         self.busy = False
-        ui.ThemedDialog(self, THEME, "Something went wrong", message, [("Close", "cancel", True)]).ask()
+        ui.ThemedDialog(self, "Something went wrong", message, [("Close", "cancel", True)]).ask()
         self.go(self.keys.index("confirm" if self.uninstall else "options"))
 
     # ---- closing ----
@@ -654,7 +650,7 @@ class Wizard(QWidget):
             self.close()
             return
         r = ui.ThemedDialog(
-            self, THEME, "Quit Setup?", f"{APP} hasn\u2019t been {'removed' if self.uninstall else 'installed'} yet.",
+            self, "Quit Setup?", f"{APP} hasn\u2019t been {'removed' if self.uninstall else 'installed'} yet.",
             [("Keep going", "cancel", False), ("Quit", "quit", True)],
         ).ask()
         if r == "quit":
@@ -718,6 +714,7 @@ def run(uninstall: bool = False) -> int:
             THEME = ui.LIGHT
     except Exception:
         pass
+    ui.use_theme(THEME)  # the editor's buttons, bars and dialogs paint in it
     tokens = ui.theme_tokens(THEME)
     from string import Template
 

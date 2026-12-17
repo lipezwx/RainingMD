@@ -19,13 +19,15 @@ A calm place to write Markdown. Nothing here but you and the words.
 2. Press `Ctrl+Shift+F` for focus mode: only the paragraph you are writing stays lit.
 3. Press `Ctrl+Shift+T` to switch between the dark and light page.
 4. Press `F11` to hide everything but the words.
+5. Press the headphones in the dock for lofi, or the gamepad for video game music.
 
 ## What it does
 
 - **Live preview**: editor, split view or full page.
 - **Smart writing**: lists and quotes continue when you press Enter.
+- **Music to write to**: lofi or video game music, one press away.
 - **Export** to a styled HTML page or a PDF, ready to share.
-- **Always private**: files stay on your computer, nothing is uploaded.
+- **Private**: files stay on your computer. Only the music, when you press play, goes online.
 
 > Rain is just the sky taking notes.
 
@@ -85,9 +87,8 @@ class WelcomeOverlay(QWidget):
 
     finished = Signal()
 
-    def __init__(self, parent, theme: Theme):
+    def __init__(self, parent):
         super().__init__(parent)
-        self.theme = theme
         self.radius = 0.0   # bottom corners, to match a rounded window
         self.ms = 0.0
         self._strokes: list[_Stroke] = []
@@ -173,7 +174,7 @@ class WelcomeOverlay(QWidget):
 
     # ---- drawing ----
     def paintEvent(self, _e):
-        t = self.theme
+        t = active()
         ms = self.ms
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)

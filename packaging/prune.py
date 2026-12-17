@@ -5,6 +5,9 @@ plugin drags in Qt PDF, and the EGLFS/linuxfb/VNC backends are for embedded
 devices. Dropping them roughly halves the download and the files the system
 has to map at start-up. Works on the Windows, Linux and macOS layouts.
 
+The radio's audio plugin (FFmpeg) links the core Qt Quick, QML, Network and
+OpenGL libraries, so exactly those stay; every other Quick/QML part goes.
+
 Usage: python packaging/prune.py <bundle folder or .app>
 """
 import re
@@ -17,11 +20,13 @@ DROP = re.compile(
     r"|^(lib)?q(eglfs|linuxfb|vnc|minimalegl|vkkhrdisplay)\.|Qt6?VirtualKeyboard|Qt6?Lottie|Qt6?ShaderTools"
     # software OpenGL and the shader compiler are only for Qt Quick / OpenGL widgets
     r"|^opengl32sw\.dll$|^d3dcompiler_\d+\.dll$"
-    # networking: the editor never opens a socket
-    r"|Qt6?Network|^QtNetwork\.|^(lib)?q(openssl|schannel|cert|securetransport)backend|networkinformation"
-    r"|^(lib)?q(networklistmanager|glib|netlink|android)\w*\.)",
+    # Qt's own TLS and network-status plugins: the radio streams through FFmpeg, not Qt Network
+    r"|^(lib)?q(openssl|schannel|cert|securetransport)backend|networkinformation"
+    r"|^(lib)?q(networklistmanager|glib|netlink|android)\w*\.|^qml$)",
     re.IGNORECASE,
 )
+# What the FFmpeg audio plugin links against (QtNetwork is also imported by PySide6.QtMultimedia).
+KEEP = re.compile(r"^(lib)?Qt6?(Quick|Qml|QmlModels|QmlMeta|QmlWorkerScript|Network|OpenGL)(\.|$)", re.IGNORECASE)
 KEEP_TRANSLATIONS = re.compile(r"^qtbase_", re.IGNORECASE)
 JUNK_MODULES = ("PIL", "chardet", "charset_normalizer", "numpy", "numpy.libs", "pillow.libs", "yaml", "tkinter", "cryptography")
 
@@ -47,6 +52,8 @@ def main(root: Path):
         if not (p.exists() or p.is_symlink()):
             continue
         name = p.name
+        if KEEP.search(name):
+            continue
         if DROP.search(name):
             freed += remove(p)
         elif p.parent.name == "translations" and p.suffix == ".qm" and not KEEP_TRANSLATIONS.match(name):

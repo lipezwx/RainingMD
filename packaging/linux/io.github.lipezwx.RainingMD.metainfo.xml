@@ -19,7 +19,8 @@
       <li>Unsaved writing is kept safe and recovered after a crash</li>
       <li>Export to a styled HTML page or a clean PDF</li>
       <li>Warm dark and light themes</li>
-      <li>Private: works offline, no account, nothing uploaded</li>
+      <li>Music to write to: lofi or video game music, one press away in the dock</li>
+      <li>Private: no account, nothing uploaded, and offline except for the music you choose to play</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.lipezwx.RainingMD.desktop</launchable>
@@ -60,8 +61,12 @@
       <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/focus-mode.png</image>
     </screenshot>
     <screenshot>
-      <caption>Maximised, with the writing tools floating at the bottom</caption>
+      <caption>The writing tools float at the bottom, with music playing</caption>
       <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/floating-bar.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The radio: lofi or video game music while you write</caption>
+      <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/radio.png</image>
     </screenshot>
     <screenshot>
       <caption>Light theme</caption>
@@ -74,6 +79,17 @@
     <color type="primary" scheme_preference="dark">#0D1311</color>
   </branding>
   <releases>
+    <release version="1.4.0" date="2026-12-17">
+      <description>
+        <p>Music to write to, and a faster, more consistent editor.</p>
+        <ul>
+          <li>Lofi and video game music in the dock: one press picks a track and plays it</li>
+          <li>The writing tools float in every window size, and fade back while you type</li>
+          <li>Split view stays smooth on long documents: the preview is laid out in the background</li>
+          <li>Small interface text now meets WCAG AA contrast in both themes</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-14">
       <description>
         <p>A calmer, clearer look: new bundled fonts (iA Writer Quattro, Literata, Inter), new icons, softer buttons, a simpler title bar and rounder corners.</p>

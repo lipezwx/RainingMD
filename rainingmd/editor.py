@@ -29,7 +29,7 @@ class MdHighlighter(QSyntaxHighlighter):
 
     def __init__(self, doc):
         super().__init__(doc)
-        self.set_theme(DARK)
+        self.set_theme(active())
 
     def set_theme(self, t: Theme):
         def fmt(color=None, bold=False, italic=False, strike=False, underline=False, bg=None):
@@ -149,9 +149,10 @@ PARA = "\u2029"
 
 
 class MdEdit(QPlainTextEdit):
+    RE_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+
     def __init__(self):
         super().__init__()
-        self.theme = DARK
         self.focus_mode = False
         self.font_pt = 13.5
         self.bottom_pad = 0  # room kept free under the text for the floating bar
@@ -180,14 +181,13 @@ class MdEdit(QPlainTextEdit):
         self._relayout()
 
     def apply_theme(self, t: Theme):
-        self.theme = t
         pal = self.palette()
         for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
             pal.setColor(group, QPalette.ColorRole.Base, t.bg)
             pal.setColor(group, QPalette.ColorRole.Text, t.fg)
-            pal.setColor(group, QPalette.ColorRole.Highlight, mix(t.bg, t.fg, 0.24))
+            pal.setColor(group, QPalette.ColorRole.Highlight, selection(t))
             pal.setColor(group, QPalette.ColorRole.HighlightedText, t.fg)
-            pal.setColor(group, QPalette.ColorRole.PlaceholderText, t.muted)
+            pal.setColor(group, QPalette.ColorRole.PlaceholderText, t.subtle)
         self.setPalette(pal)
         self.highlighter.set_theme(t)
         self.update_extras(force=True)
@@ -243,14 +243,14 @@ class MdEdit(QPlainTextEdit):
         cur = self.textCursor()
         # positionInBlock()==0 is part of the key: text typed at the very start
         # of a paragraph would otherwise be swallowed by the "before" range.
-        key = (cur.blockNumber(), cur.positionInBlock() == 0, doc.blockCount(), self.theme.name)
+        key = (cur.blockNumber(), cur.positionInBlock() == 0, doc.blockCount(), active().name)
         if key == self._focus_key and not force:
             return
         self._focus_key = key
         sels = []
         blk = cur.block()
         fmt = QTextCharFormat()
-        fmt.setForeground(self.theme.dim)
+        fmt.setForeground(active().dim)
         end_doc = max(0, doc.characterCount() - 1)
         start = blk.position()
         after = min(end_doc, blk.position() + blk.length())
@@ -332,8 +332,7 @@ class MdEdit(QPlainTextEdit):
         c.beginEditBlock()
         if c.hasSelection():
             s, e = c.selectionStart(), c.selectionEnd()
-            text = self.toPlainText()
-            if text[max(0, s - len(left)):s] == left and text[e:e + len(right)] == right:
+            if self._chars(s - len(left), s) == left and self._chars(e, e + len(right)) == right:
                 c.setPosition(e)
                 c.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor, len(right))
                 c.removeSelectedText()
@@ -353,6 +352,11 @@ class MdEdit(QPlainTextEdit):
         c.endEditBlock()
         self.setTextCursor(c)
         self.setFocus()
+
+    def _chars(self, start: int, end: int) -> str:
+        """The characters in [start, end), read straight from the document."""
+        doc = self.document()
+        return "".join(doc.characterAt(i) for i in range(max(0, start), min(end, doc.characterCount())))
 
     def toggle_prefix(self, prefix: str):
         c = self.textCursor()
@@ -406,6 +410,30 @@ class MdEdit(QPlainTextEdit):
         c.setPosition(end - 1, QTextCursor.MoveMode.KeepAnchor)
         self.setTextCursor(c)
         self.setFocus()
+
+    # ---- structure ----
+    def headings(self) -> list[tuple[int, str, int]]:
+        """(level, title, block number) for every heading outside code fences."""
+        out, fence, blk = [], False, self.document().firstBlock()
+        while blk.isValid():
+            line = blk.text()
+            if line.lstrip().startswith(("```", "~~~")):
+                fence = not fence
+            elif not fence and line.startswith("#"):
+                m = self.RE_HEADING.match(line)
+                if m:
+                    out.append((len(m.group(1)), m.group(2), blk.blockNumber()))
+            blk = blk.next()
+        return out
+
+    def goto_block(self, n: int):
+        c = self.textCursor()
+        c.setPosition(self.document().findBlockByNumber(n).position())
+        self.setTextCursor(c)
+        self.centerCursor()
+        self.setFocus()
+
+
 # --------------------------------------------------------------------------- #
 # Find bar
 # --------------------------------------------------------------------------- #

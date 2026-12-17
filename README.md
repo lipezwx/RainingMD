@@ -12,7 +12,7 @@
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0D1311?labelColor=F8EFCC&style=flat-square">
 </p>
 
-<p align="center"><b>One quiet column of text. A live preview when you want it. Nothing else in the way.</b><br>
+<p align="center"><b>One quiet column of text. A live preview when you want it. Music if you like. Nothing else in the way.</b><br>
 A native, lightweight Markdown editor: no browser engine inside, no account, no subscription.</p>
 
 <p align="center">
@@ -39,7 +39,8 @@ Raining Md is a small native Qt app that runs the same on Windows, macOS and Lin
 | **Focus mode** | Only the paragraph you are writing stays lit; the page keeps your line in the middle of the screen. |
 | **Live preview** | Editor, split view or full page (`Ctrl+Shift+P`). The page is built on a background thread, so typing never waits for it. |
 | **Highlight** | Wrap words in `==` (or press `Ctrl+Shift+H`) to mark them in a warm honey colour, in the editor, preview and exports. |
-| **Room to write** | Maximise the window and the writing tools float as a small bar at the bottom, out of the way of your text. |
+| **Room to write** | The writing tools float as a small bar at the bottom of the page in any window size, and fade back while you type. Move the mouse and they return. |
+| **Music to write to** | Press the headphones for a long lofi mix, or the gamepad for a video game music mix from [sloppyboy radio](https://www.youtube.com/@sloppyboyradio). Each press picks something new; it plays right in the app. |
 | **Outline** | `Ctrl+Shift+O` lists your headings. Pick one to jump there. |
 | **Never lose a sentence** | Unsaved writing is copied to disk a moment after you stop typing and comes back after a crash or power cut. |
 | **Picks up where you left off** | Reopens your last file at the paragraph you were on. Recent files are one click away. |
@@ -47,11 +48,20 @@ Raining Md is a small native Qt app that runs the same on Windows, macOS and Lin
 | **Share-ready** | Export a styled **HTML** page or a clean **PDF** on white paper. |
 | **Dark and light** | A warm cream-on-ink palette that dissolves between themes (`Ctrl+Shift+T`). |
 | **Set in good type** | You write in iA Writer Quattro and read the preview in Literata; the interface uses Inter. All bundled, so it looks the same everywhere. |
-| **Private** | Works offline. No account, no telemetry, nothing uploaded. Ever. |
+| **Private** | No account, no telemetry, nothing uploaded. Ever. The editor works offline; only the music goes online, and only after you press play. |
 
 <p align="center"><img src="docs/screenshots/focus-mode.png" alt="Focus mode dims every paragraph except the current one" width="760"></p>
 
-<p align="center"><img src="docs/screenshots/floating-bar.png" alt="Maximised window with the writing tools floating at the bottom" width="860"></p>
+<p align="center"><img src="docs/screenshots/radio.png" alt="The writing tools floating at the bottom of the page, with the video game music station playing" width="860"></p>
+
+### Music, one press away
+
+The two music buttons sit at the end of the writing tools. A press picks a track and plays it; while it plays, the button shows a small level meter, and pressing it again opens the player: pause, another track, volume and **Open on YouTube**. `Ctrl+Shift+M` (or your keyboard's media keys) pauses and resumes.
+
+- **Lofi** picks a long lofi mix (20 minutes or more) from YouTube.
+- **VGM** picks a random video from the [sloppyboy radio](https://www.youtube.com/@sloppyboyradio) channel.
+
+Music plays inside the app when your computer has [Deno](https://deno.com) or [Node.js](https://nodejs.org) installed (YouTube's streams need a JavaScript engine to unlock). Without one, the track that was picked opens on YouTube in your browser instead, so a press always ends in music. Nothing is loaded or fetched until the first press.
 
 ### How it compares
 
@@ -115,6 +125,7 @@ It installs for your user only (no `sudo`), adds a menu entry and a `raining-md`
 | Light / dark | `Ctrl+Shift+T` |
 | Text size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+wheel` |
 | Distraction-free window | `F11` (`Esc` to leave) |
+| Play / pause music | `Ctrl+Shift+M`, or the media keys |
 
 On macOS, `Ctrl` is `⌘`.
 
@@ -140,9 +151,11 @@ On Windows, `run.bat` does all of this. Needs Python 3.11 or newer (3.13 for the
 | macOS | `packaging/macos/build.sh` | `rainingmd-installer-macos-<arch>.dmg` |
 | Linux | `packaging/linux/build.sh` | `rainingmd-installer-linux-<arch>.deb` and `.tar.gz` |
 
-`packaging/prune.py` strips the parts of Qt the app never loads (Qt Quick, QML, PDF, networking, software OpenGL). Pushing a tag such as `v1.2.0` builds everything on GitHub and attaches it to one release; the `releases/latest/download/...` links above always point to the newest build.
+`packaging/prune.py` strips the parts of Qt the app never loads (QML modules, Qt Quick controls, PDF, Qt's TLS plugins, software OpenGL), keeping only what the radio's audio plugin links. Pushing a tag such as `v1.2.0` builds everything on GitHub and attaches it to one release; the `releases/latest/download/...` links above always point to the newest build.
 
 ## Contributing
+
+`QT_QPA_PLATFORM=offscreen python tools/bench.py` times start-up, typing, the word count and split view; run it before and after a change to the editor or the window.
 
 Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md): it maps the code in two minutes and lists the checks to run.
 
@@ -152,7 +165,7 @@ The mark is a raindrop with a cat inside: rain and cat, the two halves of the Ra
 
 ## Built with
 
-PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so they look the same everywhere. Bundled fonts, all under the SIL Open Font License (see `assets/fonts`): [Inter](https://github.com/rsms/inter), [Literata](https://github.com/googlefonts/literata), [iA Writer Quattro and Mono](https://github.com/iaolo/iA-Fonts) and [Dancing Script](https://github.com/googlefonts/DancingScript). Icons: [Lucide](https://lucide.dev) (ISC licence, `assets/icons`). Raining Md is released under the [MIT licence](LICENSE).
+PySide6 (Qt 6), Python-Markdown and, for the radio, [yt-dlp](https://github.com/yt-dlp/yt-dlp) and Qt Multimedia. The window, title bar and installer are drawn by the app itself, so they look the same everywhere. Bundled fonts, all under the SIL Open Font License (see `assets/fonts`): [Inter](https://github.com/rsms/inter), [Literata](https://github.com/googlefonts/literata), [iA Writer Quattro and Mono](https://github.com/iaolo/iA-Fonts) and [Dancing Script](https://github.com/googlefonts/DancingScript). Icons: [Lucide](https://lucide.dev) (ISC licence, `assets/icons`). Raining Md is released under the [MIT licence](LICENSE).
 
 ---
 

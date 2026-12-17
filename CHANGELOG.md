@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.4.0
+
+**Music to write to**
+- Two new buttons in the dock. **Lofi** picks a long lofi mix from YouTube; **VGM** picks a random mix from the [sloppyboy radio](https://www.youtube.com/@sloppyboyradio) channel. Each press picks something new and skips the last dozen played.
+- It plays inside the app. While a station plays, its button shows a small level meter; press it again for the player: pause, another track, volume (it follows the ear, not the amplitude) and *Open on YouTube*.
+- `Ctrl+Shift+M` and the keyboard's media keys pause and resume; the menu has a *Music* section too.
+- In-app playback needs Deno or Node.js on the computer (YouTube's streams need a JavaScript engine). Without one, or if a stream won't play, the picked track opens on YouTube in the browser instead.
+- Nothing about music loads at start-up: yt-dlp and Qt Multimedia are imported on the first press, and station lists are kept for six hours so later presses start faster.
+
+**The dock, everywhere**
+- The writing tools now float as a pill at the bottom of the page in every window size, not only when maximised. (*Preferences → Floating toolbar* docks them as a strip again.)
+- In narrow windows the dock drops the least-used tools first (reading time, then code and link, then strike and quote) instead of being cut off. Every tool keeps its shortcut and stays in the menu.
+- While you type, the dock fades back to the edge of your attention; move the mouse and it returns (*Preferences → Fade toolbar while typing*).
+
+**More consistent**
+- Small interface text (word count, *Edited*, hints) now meets WCAG AA contrast (4.5:1) in both themes; it measured 3.0:1 on the light dock before.
+- One corner system: windows, menus and dialogs share a radius, and rows inside them stay concentric. Buttons in the dock are pill-shaped, matching the pill they sit in.
+- The menu is grouped: files, *Music*, *View* and *Preferences* submenus, then support and about. *About* now has a *Support Raining Md* button (pay what you want).
+- Long toasts (track titles) end in an ellipsis instead of overflowing.
+
+**Faster**
+Measured with the new `tools/bench.py` on a 230 kB document, against 1.3.0 on the same machine (medians):
+- Split view: the render thread's work after an edit is 63% shorter, because Markdown is now converted section by section and unchanged sections are reused (after a one-section edit, conversion takes about 5 ms instead of 290 to 360 ms).
+- Bold, italic and the other wrap commands no longer copy the whole document to look at the characters around a selection (74% faster).
+- Word count: 21% faster.
+- Start-up, typing and theme switches are unchanged.
+
+**Under the hood**
+- Painted widgets read one active theme instead of having it pushed into each of them.
+- Writing commands come from one table, so dock buttons, shortcuts and tooltips cannot disagree.
+- Frameless-window resizing (all systems) and the Windows hit test share one edge table.
+- Exports moved to `render.py`; preferences have typed helpers; dead preview code removed.
+- Builds keep exactly the Qt libraries the audio plugin links (Qt Quick, QML core, Network, OpenGL) and still prune the rest. The Linux app bundle grows by about 56 MB unpacked (about 29 MB in the download), almost all of it FFmpeg, Qt Quick and QML.
+- The Flatpak gains network and PulseAudio permissions, used only by the radio.
+
 ## 1.3.0
 
 **A calmer, clearer look**

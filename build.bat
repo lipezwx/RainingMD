@@ -32,7 +32,7 @@ echo === 1/3  Building the app ===
 pyinstaller --noconfirm --clean --windowed --name RainingMd ^
   --icon assets\icon.ico --add-data "assets;assets" ^
   --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtWebEngineCore ^
-  --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module tkinter --exclude-module PySide6.QtNetwork ^
+  --exclude-module PySide6.Qt3DCore --exclude-module tkinter --collect-all yt_dlp_ejs ^
   --exclude-module numpy --exclude-module PIL --exclude-module yaml --optimize 2 ^
   main.py
 if errorlevel 1 goto fail
@@ -52,6 +52,7 @@ pyinstaller --noconfirm --clean --onefile --windowed --name rainingmd-installer 
   --add-data "assets\logo.png;assets" --add-data "assets\icon.png;assets" --add-data "payload\payload.zip;assets" ^
   --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtWebEngineCore ^
   --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtMultimedia --exclude-module tkinter --exclude-module PySide6.QtNetwork ^
+  --exclude-module yt_dlp --exclude-module yt_dlp_ejs ^
   --exclude-module numpy --exclude-module PIL --exclude-module yaml --optimize 2 ^
   installer.py
 if errorlevel 1 goto fail
