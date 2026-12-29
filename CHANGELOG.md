@@ -3,6 +3,7 @@
 ## 1.3.1
 
 - Windows: Setup and the uninstaller can run unattended (`--silent`), so winget and IT scripts can use them.
+- Windows: uninstalling now deletes the program folder too. It used to stay behind.
 - macOS (Intel): the disk image is up to date again. The one attached to 1.3.0 was still version 1.1.0.
 - Linux: the Flatpak is back on the release page.
 - Every release now also builds a Microsoft Store package and a snap. How to publish them: `docs/stores.md`.

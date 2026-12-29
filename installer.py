@@ -15,6 +15,7 @@ import random
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -70,7 +71,10 @@ def _powershell(command: str, wait: bool = True):
     if wait:
         subprocess.run(args, creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=90)
     else:
-        subprocess.Popen(args, creationflags=DETACHED_PROCESS | CREATE_NO_WINDOW, close_fds=True)
+        # Keeps running after Setup exits. It gets a hidden console (PowerShell quits without one) and starts in
+        # the temp folder, so it never holds on to the folder it is about to delete.
+        subprocess.Popen(args, creationflags=CREATE_NO_WINDOW, close_fds=True, cwd=tempfile.gettempdir(),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def make_shortcut(folder: str, target: Path):
