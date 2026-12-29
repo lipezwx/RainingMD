@@ -73,7 +73,7 @@ Details and sources: [docs/market-analysis.md](docs/market-analysis.md).
 2. Double-click it and choose **Install**.
 3. Done. Raining Md opens, and you will find it in the Start menu and on your desktop.
 
-No administrator password and no settings to fill in. Setup installs for your user only, adds `.md` file support and registers itself in *Windows Settings → Apps*, so removing it is just as easy. Choose **Customize…** to pick the folder or skip the desktop shortcut.
+No administrator password and no settings to fill in. Setup installs for your user only, adds `.md` file support and registers itself in *Windows Settings → Apps*, so removing it is just as easy. Choose **Customize…** to pick the folder or skip the desktop shortcut. To install it from a script, add `--silent`.
 
 ### macOS (11 Big Sur or later)
 
@@ -83,9 +83,9 @@ No administrator password and no settings to fill in. Setup installs for your us
 
 ### Linux
 
-**Flatpak (any distribution):** download **[the .flatpak](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.flatpak)** and run `flatpak install --user rainingmd-installer-linux-x64.flatpak`. Flathub listing coming soon.
+**Flatpak (any distribution):** download **[the .flatpak](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.flatpak)** and run `flatpak install --user rainingmd-installer-linux-x64.flatpak`.
 
-**Arch, Manjaro, EndeavourOS:** `yay -S raining-md` (AUR).
+**Arch, Manjaro, EndeavourOS:** the .tar.gz below, or build a package with [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) and `makepkg -si`.
 
 **Debian, Ubuntu, Mint, Pop!_OS, elementary:** download **[the .deb](https://github.com/lipezwx/RainingMD/releases/latest/download/rainingmd-installer-linux-x64.deb)** and open it, or run `sudo apt install ./rainingmd-installer-linux-x64.deb`.
 
@@ -140,7 +140,7 @@ On Windows, `run.bat` does all of this. Needs Python 3.11 or newer (3.13 for the
 | macOS | `packaging/macos/build.sh` | `rainingmd-installer-macos-<arch>.dmg` |
 | Linux | `packaging/linux/build.sh` | `rainingmd-installer-linux-<arch>.deb` and `.tar.gz` |
 
-`packaging/prune.py` strips the parts of Qt the app never loads (Qt Quick, QML, PDF, networking, software OpenGL). Pushing a tag such as `v1.2.0` builds everything on GitHub and attaches it to one release; the `releases/latest/download/...` links above always point to the newest build.
+`packaging/prune.py` strips the parts of Qt the app never loads (Qt Quick, QML, PDF, networking, software OpenGL). Publishing a release on GitHub (tag `1.3.1`, for example) builds everything and attaches it; the `releases/latest/download/...` links above always point to the newest build.
 
 ## Contributing
 

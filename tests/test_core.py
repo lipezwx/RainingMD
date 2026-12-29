@@ -100,3 +100,54 @@ def test_bundled_fonts_resolve(qapp):
     assert QFontInfo(make_font(MONO_FONTS)).family() == "iA Writer Mono S"
     f = QFontInfo(make_font(WRITE_FONTS, style="Regular"))
     assert f.family() == "iA Writer Quattro S" and f.styleName() == "Regular"
+
+
+def test_silent_switches():
+    import installer
+
+    for flag in ("--silent", "/S", "/VERYSILENT", "/quiet"):
+        assert installer.wants_silent([flag])
+    assert not installer.wants_silent([])
+    assert not installer.wants_silent(["notes.md", "--uninstall"])
+
+
+def _payload(tmp_path, monkeypatch, installer):
+    """Point Setup at a tiny payload and record the Windows calls instead of making them."""
+    import zipfile
+
+    payload = tmp_path / "payload.zip"
+    with zipfile.ZipFile(payload, "w") as z:
+        z.writestr(installer.EXE_NAME, b"MZ")
+        z.writestr("_internal/base.dll", b"x" * 2048)
+    calls = []
+    dest = tmp_path / "Programs" / "Raining Md"
+    monkeypatch.setattr(installer.ui, "resource", lambda _name: str(payload))
+    monkeypatch.setattr(installer, "default_dir", lambda: dest)
+    monkeypatch.setattr(installer, "installed_dir", lambda: dest)
+    monkeypatch.setattr(installer, "make_shortcut", lambda folder, _target: calls.append(folder))
+    monkeypatch.setattr(installer, "write_registry", lambda _dest, kb, assoc: calls.append(("registry", kb, assoc)))
+    monkeypatch.setattr(installer, "remove_shortcuts", lambda: calls.append("shortcuts removed"))
+    monkeypatch.setattr(installer, "remove_registry", lambda: calls.append("registry removed"))
+    monkeypatch.setattr(installer, "_powershell", lambda command, wait=True: calls.append(("powershell", wait)))
+    return dest, calls
+
+
+def test_silent_install_then_uninstall(qapp, tmp_path, monkeypatch):
+    import installer
+
+    dest, calls = _payload(tmp_path, monkeypatch, installer)
+    assert installer.run(silent=True) == 0
+    assert (dest / installer.EXE_NAME).read_bytes() == b"MZ"
+    assert calls == ["Programs", "Desktop", ("registry", 2, True)]
+
+    calls.clear()
+    assert installer.run(uninstall=True, silent=True) == 0
+    assert calls == ["shortcuts removed", "registry removed", ("powershell", False)]  # the folder goes last, detached
+
+
+def test_silent_install_reports_failure(qapp, tmp_path, monkeypatch):
+    import installer
+
+    _payload(tmp_path, monkeypatch, installer)
+    monkeypatch.setattr(installer.ui, "resource", lambda _name: str(tmp_path / "missing.zip"))
+    assert installer.run(silent=True) == 1

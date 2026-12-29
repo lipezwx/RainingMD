@@ -5,6 +5,7 @@ Raining Md Setup: installer and uninstaller in the same style as the editor.
 
 Installer   : rainingmd-installer.exe (this file, frozen, with assets/payload.zip inside)
 Uninstaller : "RainingMd.exe --uninstall" (registered in Windows' Apps & features)
+Unattended  : add --silent to either one. No window, no questions; exit code 0 means it worked.
 
 Per-user install (no administrator rights needed unless the chosen folder requires them).
 """
@@ -43,6 +44,8 @@ APP = ui.APP_NAME
 EXE_NAME = "RainingMd.exe"
 PROG_ID = "RainingMd.md"
 REG_UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RainingMd"
+# winget and IT scripts run Setup with nobody watching; these are the switches they use.
+SILENT_FLAGS = {"--silent", "/silent", "/s", "/verysilent", "/quiet", "/q"}
 CREATE_NO_WINDOW = 0x08000000
 DETACHED_PROCESS = 0x00000008
 
@@ -100,6 +103,7 @@ def write_registry(dest: Path, size_kb: int, assoc: bool):
             "InstallLocation": str(dest),
             "DisplayIcon": f"{exe},0",
             "UninstallString": f'"{exe}" --uninstall',
+            "QuietUninstallString": f'"{exe}" --uninstall --silent',
         }
         for name, val in values.items():
             winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
@@ -174,6 +178,19 @@ def default_dir() -> Path:
 
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
     return Path(base) / "Programs" / APP
+
+
+def purge_folder(d: Path):
+    """Delete the install folder once this process (which lives inside it) has exited."""
+    if not (d / EXE_NAME).exists():
+        return
+    q = _q(d)
+    _powershell(
+        f"for($i=0;$i -lt 30;$i++){{ Start-Sleep -Seconds 1; "
+        f"Remove-Item -LiteralPath '{q}' -Recurse -Force -ErrorAction SilentlyContinue; "
+        f"if(-not (Test-Path -LiteralPath '{q}')){{ break }} }}",
+        wait=False,
+    )
 
 
 def payload_size() -> int:
@@ -665,21 +682,8 @@ class Wizard(QWidget):
             e.ignore()
             return
         if self.uninstall and self._done:
-            self._purge_folder()
+            purge_folder(self.dest)
         e.accept()
-
-    def _purge_folder(self):
-        """Delete the install folder once this process (which lives inside it) has exited."""
-        d = self.dest
-        if not (d / EXE_NAME).exists():
-            return
-        q = _q(d)
-        _powershell(
-            f"for($i=0;$i -lt 30;$i++){{ Start-Sleep -Seconds 1; "
-            f"Remove-Item -LiteralPath '{q}' -Recurse -Force -ErrorAction SilentlyContinue; "
-            f"if(-not (Test-Path -LiteralPath '{q}')){{ break }} }}",
-            wait=False,
-        )
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -699,7 +703,28 @@ class Wizard(QWidget):
                 pass
 
 
-def run(uninstall: bool = False) -> int:
+def wants_silent(args) -> bool:
+    return any(a.lower() in SILENT_FLAGS for a in args)
+
+
+def run_silent(uninstall: bool = False) -> int:
+    """Install or remove with the default choices and no window. 0 when it worked, 1 when it didn't."""
+    dest = (installed_dir() or default_dir()) if uninstall else default_dir()
+    worker = UninstallWorker() if uninstall else InstallWorker(dest, desktop=True, assoc=True)
+    errors: list[str] = []
+    worker.failed.connect(errors.append)
+    worker.run()  # on this thread: there is no window to keep responsive
+    if errors:
+        print(errors[0], file=sys.stderr)
+        return 1
+    if uninstall:
+        purge_folder(dest)
+    return 0
+
+
+def run(uninstall: bool = False, silent: bool = False) -> int:
+    if silent:
+        return run_silent(uninstall)
     global THEME
     if sys.platform == "win32":
         try:
@@ -730,4 +755,4 @@ def run(uninstall: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(run(uninstall="--uninstall" in sys.argv))
+    sys.exit(run(uninstall="--uninstall" in sys.argv, silent=wants_silent(sys.argv[1:])))

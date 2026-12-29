@@ -28,8 +28,19 @@ class App(QApplication):
         return super().event(e)
 
 
+def is_store_build() -> bool:
+    """True when running from the Microsoft Store package, where Windows already knows the app's identity."""
+    try:
+        import ctypes
+
+        length = ctypes.c_uint32(0)
+        return ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None) != 15700  # no package
+    except Exception:
+        return False
+
+
 def main():
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not is_store_build():
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RainingCompany.RainingMd")
@@ -46,7 +57,7 @@ def main():
     if "--uninstall" in sys.argv:  # registered in Windows Apps & features
         import installer
 
-        sys.exit(installer.run(uninstall=True))
+        sys.exit(installer.run(uninstall=True, silent=installer.wants_silent(sys.argv[1:])))
     load_bundled_fonts()
     app.processEvents()  # lets macOS deliver a FileOpen that launched the app
     path = next((a for a in sys.argv[1:] if Path(a).is_file()), None) or app.pending
