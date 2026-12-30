@@ -164,7 +164,10 @@ jobs:
           code=0
           timeout 25 xvfb-run -a snap run raining-md > snap.log 2>&1 || code=$?
           cat snap.log
-          [ "$code" = "124" ] || { echo "the snap exited with $code"; exit 1; }
+          [ "$code" = "124" ] && exit 0
+          echo "the snap exited with $code"
+          QT_DEBUG_PLUGINS=1 timeout 25 xvfb-run -a snap run raining-md 2>&1 | grep -i "cannot load\|no such file" || true
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: snap

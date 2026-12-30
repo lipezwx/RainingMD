@@ -46,7 +46,9 @@ parts:
     source: dist/RainingMd
     organize:
       '*': app/
-    stage-packages: # what Qt needs to open a window on X11 and doesn't bring along
+  x11-libs: # what Qt needs to open a window on X11 and doesn't bring along; a part of its own, so 'organize' leaves it be
+    plugin: nil
+    stage-packages:
       - libxcb-cursor0
       - libxcb-icccm4
       - libxcb-image0
