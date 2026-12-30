@@ -32,7 +32,8 @@ Once:
 
 For each version: take the `.msix` from the `microsoft-store` artifact and upload it in *Packages*. Microsoft signs it,
 hosts it and updates people. When it asks why the app needs `runFullTrust`: *it is a desktop editor that opens and
-saves the Markdown files the user chooses*.
+saves the Markdown files the user chooses*. The app handles no personal information; if a form still wants a privacy
+address, give <https://github.com/lipezwx/RainingMD/blob/main/PRIVACY.md>.
 
 ## winget
 
