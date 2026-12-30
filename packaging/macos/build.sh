@@ -46,7 +46,12 @@ echo "=== 3/3  Building ${NAME}.dmg ==="
 mkdir -p dist_installer build/dmg
 cp -R "$APP" build/dmg/
 ln -s /Applications build/dmg/Applications
-hdiutil create -quiet -volname "Raining Md" -srcfolder build/dmg -ov -format UDZO "dist_installer/${NAME}.dmg"
+# hdiutil now and then fails with "Resource busy" on the build machines; a second try gets through
+for try in 1 2 3 4 5; do
+  hdiutil create -volname "Raining Md" -srcfolder build/dmg -ov -format UDZO "dist_installer/${NAME}.dmg" && break
+  [ "$try" = 5 ] && exit 1
+  sleep $((try * 5))
+done
 
 echo
 echo "Done:"

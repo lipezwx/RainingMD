@@ -169,12 +169,19 @@ QMenu { background:$raised; color:$fg; border:1px solid $line; border-radius:14p
 QMenu::item { padding:8px 40px 8px 14px; border-radius:8px; margin:1px 0; }
 QMenu::item:selected { background:$hover; color:$fg; }
 QMenu::item:disabled { color:$muted; }
+QMenu::indicator { width:16px; height:16px; margin-left:9px; }
+QMenu::indicator:unchecked { image:none; }
 QMenu::separator { height:1px; background:$line; margin:6px 10px; }
 QPushButton { font-size:10pt; font-weight:500; border-radius:10px; padding:9px 20px; min-width:64px; }
 QPushButton#primary { background:$fg; color:$bg; border:none; }
 QPushButton#primary:hover { background:$soft; }
 QPushButton#ghost { background:$panel2; color:$fg; border:none; }
 QPushButton#ghost:hover { background:$press; }
+QPushButton#quiet { background:transparent; color:$soft; border:none; padding:8px 12px; min-width:0; font-size:9pt; }
+QPushButton#quiet:hover { background:$hover; color:$fg; }
+QListView#notes { background:$raised; color:$fg; border:1px solid $line; padding:5px; outline:none; font-size:10pt; }
+QListView#notes::item { padding:7px 10px; border-radius:7px; }
+QListView#notes::item:selected { background:$press; color:$fg; }
 """
 )
 

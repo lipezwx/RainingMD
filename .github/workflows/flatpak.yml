@@ -6,7 +6,7 @@ name: Flatpak
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*", "[0-9]*"]
     paths: ["packaging/**", "rainingmd/**", "assets/**", "main.py", ".github/workflows/flatpak.yml"]
   pull_request:
     paths: ["packaging/**", "rainingmd/**", "assets/**", "main.py", ".github/workflows/flatpak.yml"]

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.0
+
+**The Nexus: your notes, connected**
+- Link notes by typing `[[`: a list of your notes appears, pick one and keep writing. `[[Note|other words]]`, `[[Note#Heading]]` and ordinary links to `.md` files work too.
+- **The Nexus** (`Ctrl+Shift+G`) shows every note in your folder as a drop, in 3D. The open note lands in the middle with the cat in it, and each ring around it is one link further away. Notes nothing links to yet are still falling as rain.
+- Click a drop to look at it, press Enter to open it, Backspace to go back. Drag to turn the water, scroll to come closer. Start typing to find a note.
+- Point at a note and it says how it is connected: links to this note, linked from it, both ways, or how many links away.
+- Beside the water: which notes link here and what they say, what this note links to, and where its name is mentioned without a link.
+- **Link mentions** turns the names a note already says into links, in one step you can undo.
+- Linked names that do not exist yet are hollow drops. Open one to start writing it; nothing is saved until you save.
+- A guide in three short steps plays at the first start, with drops you can try. It is also under **?** in the Nexus and *Help* in the menu.
+- The cat follows your pointer, likes being stroked and falls asleep when you leave it alone. *Animations* off keeps it all still, and computers without a graphics card get the same picture drawn flat.
+- `Ctrl+click` or `Ctrl+Enter` follows a link in the editor; links in the preview open the note.
+- *Settings → Notes folder…* in the menu picks where your notes live. Until you choose, the Nexus shows the folder of the open file.
+
+**A quieter top bar**
+- The bar starts with Open, Save, Nexus and Preview. New, Outline and the light/dark switch are now hidden until you ask for them.
+- Right-click a button, or open *Top bar buttons* in the menu, to choose which ones show. `Ctrl+Shift+B` hides them all.
+- The menu is shorter: export, text size, settings and help each have a place of their own.
+
+**Safer links**
+- Links in a document only open notes and web pages. A link to any other file does nothing, so a downloaded note cannot start a program.
+
 ## 1.3.0
 
 **A calmer, clearer look**

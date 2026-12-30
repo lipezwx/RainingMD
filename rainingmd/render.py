@@ -4,14 +4,56 @@ from __future__ import annotations
 import html as htmllib
 import re
 import threading
+from urllib.parse import quote
 
 from ._qt import *  # noqa: F401,F403  (shared Qt names)
 from .theme import *  # noqa: F401,F403
+from .links import RE_WIKI
 
 # --------------------------------------------------------------------------- #
 # Preview
 # --------------------------------------------------------------------------- #
 _MD = threading.local()
+
+
+def _note_links():
+    """[[Note]], [[Note|words]] and [[Note#Heading]] as a Python-Markdown extension.
+    A real inline pattern, so code spans, fences and escapes are left alone."""
+    from xml.etree.ElementTree import Element
+
+    from markdown.extensions import Extension
+    from markdown.inlinepatterns import InlineProcessor
+    from markdown.util import AtomicString
+
+    class NoteLink(InlineProcessor):
+        def handleMatch(self, m, data):
+            name, head, words = ((x or "").strip() for x in m.groups())
+            if not (name or head):
+                return None, None, None
+            a = Element("a")
+            a.set("class", "note")
+            a.set("href", note_href(name, head))
+            a.text = AtomicString(words or (f"{name}: {head}" if name and head else name or head))
+            return a, m.start(0), m.end(0)
+
+    class NoteLinks(Extension):
+        def extendMarkdown(self, md):
+            md.inlinePatterns.register(NoteLink(RE_WIKI.pattern, md), "note_link", 175)
+
+    return NoteLinks()
+
+
+def note_href(name: str, heading: str = "") -> str:
+    return "note:" + quote(name + (f"#{heading}" if heading else ""), safe="")
+
+
+_NOTE_A = re.compile(r'<a class="note" href="[^"]*">(.*?)</a>', re.DOTALL)
+
+
+def without_note_links(html: str) -> str:
+    """For exports: the other notes do not travel with the page, so their links
+    would lead nowhere. The words stay."""
+    return _NOTE_A.sub(r"\1", html)
 
 
 def md_to_html(text: str) -> str:
@@ -22,7 +64,7 @@ def md_to_html(text: str) -> str:
         # and a Markdown instance must not be shared between threads.
         import markdown as mdlib
 
-        md = _MD.parser = mdlib.Markdown(extensions=["fenced_code", "tables", "sane_lists", "footnotes"], output_format="html")
+        md = _MD.parser = mdlib.Markdown(extensions=["fenced_code", "tables", "sane_lists", "footnotes", _note_links()], output_format="html")
     out = md.reset().convert(text)
     out = re.sub(r"(?<!~)~~(?=\S)(.+?)(?<=\S)~~(?!~)", r"<s>\1</s>", out)
     out = out.replace("<li>[ ] ", "<li>\u2610 ").replace("<li>[x] ", "<li>\u2611 ").replace("<li>[X] ", "<li>\u2611 ")
@@ -96,7 +138,7 @@ class Preview(QTextBrowser):
     def __init__(self):
         super().__init__()
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setOpenExternalLinks(True)
+        self.setOpenLinks(False)  # the window decides: notes open here, web pages in the browser
         self._key = None
         self._margins = None
         self.bottom_pad = 0
