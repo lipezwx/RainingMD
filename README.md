@@ -38,6 +38,8 @@ Raining Md is a small native Qt app that runs the same on Windows, macOS and Lin
 |---|---|
 | **Focus mode** | Only the paragraph you are writing stays lit; the page keeps your line in the middle of the screen. |
 | **Live preview** | Editor, split view or full page (`Ctrl+Shift+P`). The page is built on a background thread, so typing never waits for it. |
+| **The Nexus** | Type `[[` to link notes, then press `Ctrl+Shift+G` to see how they all connect, in 3D. [More below](#the-nexus). |
+| **Only the buttons you use** | Right-click a button at the top to choose which ones stay, or press `Ctrl+Shift+B` to hide them all. |
 | **Highlight** | Wrap words in `==` (or press `Ctrl+Shift+H`) to mark them in a warm honey colour, in the editor, preview and exports. |
 | **Room to write** | Maximise the window and the writing tools float as a small bar at the bottom, out of the way of your text. |
 | **Outline** | `Ctrl+Shift+O` lists your headings. Pick one to jump there. |
@@ -47,13 +49,49 @@ Raining Md is a small native Qt app that runs the same on Windows, macOS and Lin
 | **Share-ready** | Export a styled **HTML** page or a clean **PDF** on white paper. |
 | **Dark and light** | A warm cream-on-ink palette that dissolves between themes (`Ctrl+Shift+T`). |
 | **Set in good type** | You write in iA Writer Quattro and read the preview in Literata; the interface uses Inter. All bundled, so it looks the same everywhere. |
+| **Plain files** | Notes and links are ordinary Markdown in your own folder. `[[links]]` read the same in Obsidian. |
 | **Private** | Works offline. No account, no telemetry, nothing uploaded. Ever. |
 
 <p align="center"><img src="docs/screenshots/focus-mode.png" alt="Focus mode dims every paragraph except the current one" width="760"></p>
 
 <p align="center"><img src="docs/screenshots/floating-bar.png" alt="Maximised window with the writing tools floating at the bottom" width="860"></p>
 
-### How it compares
+## The Nexus
+
+<p align="center"><img src="docs/screenshots/nexus.webp" alt="The Nexus: the open note drops into the middle with a cat in it, linked notes stand on rings around it, and clicking one brings it to the middle" width="800"></p>
+
+Most graph views shake your notes into a web and leave you to untangle it. In the Nexus, **distance means something**: the note you are in has just landed, and every ring is one link further away. The same notes always land in the same places, so you learn where things are.
+
+| You see | It means |
+|---|---|
+| The drop with the cat | The note you are looking at |
+| A ring | One more link away from it |
+| A line | A link. Point at a note and it tells you which way: *links to this note*, *linked from this note*, *linked both ways* |
+| Dots | A note that says another one's name without linking it. **Link mentions** joins them in one step |
+| A hollow drop | A name you linked but have not written yet. Open it to start |
+| Drops up in the rain | Notes no link reaches from here. They are still falling |
+
+**Link as you write.** Type `[[` and pick a note. `[[Note|other words]]`, `[[Note#Heading]]` and plain `[links](note.md)` count too. `Ctrl+click` follows one.
+
+**Look around without leaving.** Click a drop to bring it to the middle, `Backspace` to go back, `Enter` to open it, or just type to find a note. Drag to turn the water, scroll to come closer, press `0` to straighten it again. The side page lists what links here, with the sentence that does it. And yes, you can stroke the cat.
+
+**Three steps to learn it.** The first time you start Raining Md, a short guide shows how it works with real drops you can play with. See it again from the **?** in the Nexus or *Help* in the menu.
+
+<p align="center"><img src="docs/screenshots/guide.png" alt="The three steps of the guide: link your notes as you write, see how they connect, click a drop to go there" width="860"></p>
+
+It reads the folder of the open file. To use one folder for everything, choose *Settings → Notes folder…* in the menu. Nothing is added to your files or your folder. The scene is drawn by your graphics card; on a computer without one, the same picture is drawn flat.
+
+<p align="center"><img src="docs/screenshots/note-picker.png" alt="Typing two square brackets opens a list of notes to link to" width="760"></p>
+
+<p align="center"><img src="docs/screenshots/nexus-light.png" alt="The Nexus in the light theme with one note's connections lit" width="760"></p>
+
+## A quieter top bar
+
+Raining Md starts with four buttons and the menu. Right-click any of them, or open *Top bar buttons* in the menu, and tick the ones you want: New, Open, Save, Nexus, Outline, Preview, Light or dark. `Ctrl+Shift+B` hides them all and brings them back. Whatever you hide stays in the menu and on its shortcut.
+
+<p align="center"><img src="docs/screenshots/top-bar.png" alt="Choosing which buttons the top bar shows" width="700"></p>
+
+## How it compares
 
 | | Raining Md | MarkText | Typora | ghostwriter | Apostrophe |
 |---|---|---|---|---|---|
@@ -107,12 +145,16 @@ It installs for your user only (no `sudo`), adds a menu entry and a `raining-md`
 | Bold / Italic / Strikethrough | `Ctrl+B` / `I` / `Shift+X` |
 | Heading (H1 → H3 → none) | `Ctrl+H` |
 | Quote / List / Code / Link | `Ctrl+Shift+Q` / `L` / `C`, `Ctrl+K` |
+| Link to a note | `[[` or `Ctrl+Shift+K` |
+| Follow a link | `Ctrl+click` or `Ctrl+Enter` |
+| The Nexus | `Ctrl+Shift+G` |
 | Highlight | `Ctrl+Shift+H` |
 | Find | `Ctrl+F` |
 | Outline | `Ctrl+Shift+O` |
 | Cycle preview (editor, split, page) | `Ctrl+Shift+P` |
 | Focus mode | `Ctrl+Shift+F` |
 | Light / dark | `Ctrl+Shift+T` |
+| Hide or show the top bar buttons | `Ctrl+Shift+B` |
 | Text size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl+wheel` |
 | Distraction-free window | `F11` (`Esc` to leave) |
 
@@ -140,7 +182,7 @@ On Windows, `run.bat` does all of this. Needs Python 3.11 or newer (3.13 for the
 | macOS | `packaging/macos/build.sh` | `rainingmd-installer-macos-<arch>.dmg` |
 | Linux | `packaging/linux/build.sh` | `rainingmd-installer-linux-<arch>.deb` and `.tar.gz` |
 
-`packaging/prune.py` strips the parts of Qt the app never loads (Qt Quick, QML, PDF, networking, software OpenGL). Pushing a tag such as `v1.2.0` builds everything on GitHub and attaches it to one release; the `releases/latest/download/...` links above always point to the newest build.
+`packaging/prune.py` strips the parts of Qt the app never loads (Qt Quick, QML, PDF, networking, software OpenGL). Pushing a tag such as `v1.4.0` builds everything on GitHub and attaches it to one release; the `releases/latest/download/...` links above always point to the newest build.
 
 ## Contributing
 
@@ -152,7 +194,7 @@ The mark is a raindrop with a cat inside: rain and cat, the two halves of the Ra
 
 ## Built with
 
-PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so they look the same everywhere. Bundled fonts, all under the SIL Open Font License (see `assets/fonts`): [Inter](https://github.com/rsms/inter), [Literata](https://github.com/googlefonts/literata), [iA Writer Quattro and Mono](https://github.com/iaolo/iA-Fonts) and [Dancing Script](https://github.com/googlefonts/DancingScript). Icons: [Lucide](https://lucide.dev) (ISC licence, `assets/icons`). Raining Md is released under the [MIT licence](LICENSE).
+PySide6 (Qt 6) and Python-Markdown. The window, title bar and installer are drawn by the app itself, so they look the same everywhere. Bundled fonts, all under the SIL Open Font License (see `assets/fonts`): [Inter](https://github.com/rsms/inter), [Literata](https://github.com/googlefonts/literata), [iA Writer Quattro and Mono](https://github.com/iaolo/iA-Fonts) and [Dancing Script](https://github.com/googlefonts/DancingScript). Icons: [Lucide](https://lucide.dev) (ISC licence, `assets/icons`), plus our own for the Nexus. Raining Md is released under the [MIT licence](LICENSE).
 
 ---
 

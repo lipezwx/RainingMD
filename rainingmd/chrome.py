@@ -148,6 +148,26 @@ class RoundMenu(Rounded, QMenu):
         if self._corner == "mask":
             self.setMask(rounded_region(self.width(), self.height(), CORNER))
 
+
+class TickMenu(RoundMenu):
+    """A menu of things to tick. It stays open while you do."""
+
+    def _tick(self) -> bool:
+        a = self.activeAction()
+        if a is None or not a.isEnabled() or not a.isCheckable():
+            return False
+        a.trigger()
+        return True
+
+    def mouseReleaseEvent(self, e):
+        if not self._tick():
+            super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() not in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) or not self._tick():
+            super().keyPressEvent(e)
+
+
 # --------------------------------------------------------------------------- #
 # Small building blocks
 # --------------------------------------------------------------------------- #
@@ -166,14 +186,14 @@ class Bar(QWidget):
         p.drawLine(0, y, self.width(), y)
 
 
-# Icons: Lucide (ISC licence, assets/icons), recoloured to the theme and drawn
+# Icons: Lucide (ISC licence, assets/icons; nexus.svg is our own), recoloured to the theme and drawn
 # at the screen's pixel density, so they stay crisp and follow light / dark.
 ICON_FILES = {
     "new": "file-plus", "open": "folder-open", "save": "save", "outline": "table-of-contents",
     "focus": "focus", "menu": "menu", "bold": "bold", "italic": "italic", "strike": "strikethrough",
     "heading": "heading", "quote": "text-quote", "list": "list", "code": "code", "link": "link",
     "highlight": "highlighter", "up": "chevron-up", "down": "chevron-down", "dismiss": "x",
-    "sun": "sun", "moon": "moon", "view0": "pen-line", "view1": "columns-2", "view2": "book-open",
+    "nexus": "nexus", "sun": "sun", "moon": "moon", "view0": "pen-line", "view1": "columns-2", "view2": "book-open",
 }
 
 
@@ -374,7 +394,15 @@ class BrandMark(QWidget):
 
 class TitleBar(Bar):
     """Files on the left, the document in the middle, view and menu on the right.
-    The left and right groups get equal stretch, so the middle is truly centred."""
+    The left and right groups get equal stretch, so the middle is truly centred.
+
+    Every button here can be hidden, except the menu, which has all of it."""
+
+    # name, what the menu calls it, shown until you say otherwise
+    BUTTONS = (("new", "New", False), ("open", "Open", True), ("save", "Save", True), ("nexus", "Nexus", True),
+               ("outline", "Outline", False), ("view", "Preview", True), ("theme", "Light or dark", False))
+
+    asked = Signal(QPoint)  # a right click: which buttons do you want?
 
     def __init__(self, win: "MainWindow"):
         super().__init__("bottom", win)
@@ -425,10 +453,11 @@ class TitleBar(Bar):
         rl.setSpacing(2)
         rl.addStretch()
         self.b_outline = IconButton("outline", "Outline: jump to a heading  (Ctrl+Shift+O)")
+        self.b_nexus = IconButton("nexus", "Nexus: your notes and how they connect  (Ctrl+Shift+G)")
         self.b_view = IconButton("view", "Writing only  (Ctrl+Shift+P)")
         self.b_theme = IconButton("theme", "Light or dark  (Ctrl+Shift+T)")
         self.b_menu = IconButton("menu", "Menu")
-        for b in (self.b_outline, self.b_view, self.b_theme, self.b_menu):
+        for b in (self.b_nexus, self.b_outline, self.b_view, self.b_theme, self.b_menu):
             rl.addWidget(b)
         if not IS_MAC:
             rl.addSpacing(6)
@@ -441,9 +470,19 @@ class TitleBar(Bar):
         lay.addWidget(mid, 0)
         lay.addWidget(right, 1)
 
+        for name, _label, _on in self.BUTTONS:
+            b = self.button(name)
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda pos, b=b: self.asked.emit(b.mapToGlobal(pos)))
         self.b_min.clicked.connect(lambda _=False: win.showMinimized())
         self.b_max.clicked.connect(lambda _=False: win.toggle_max())
         self.b_close.clicked.connect(lambda _=False: win.close())
+
+    def button(self, name: str) -> IconButton:
+        return getattr(self, f"b_{name}")
+
+    def contextMenuEvent(self, e):
+        self.asked.emit(e.globalPos())
 
     def set_title(self, name: str, dirty: bool):
         self.title.setText(name)

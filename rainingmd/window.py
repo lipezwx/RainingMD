@@ -5,6 +5,7 @@ import html as htmllib
 import re
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 from ._qt import *  # noqa: F401,F403  (shared Qt names)
 from . import APP_NAME, APP_VERSION, ORG_NAME
@@ -14,7 +15,10 @@ from .editor import *  # noqa: F401,F403
 from .render import *  # noqa: F401,F403
 from .welcome import *  # noqa: F401,F403
 from . import motion
+from .links import NOTE_EXT, Graph, link_edits, safe_name, to_u16
 from .motion import Crossfade, Toast
+from .guide import Guide
+from .nexus import NexusView, NexusWorker
 from .session import Session
 
 # --------------------------------------------------------------------------- #
@@ -28,6 +32,7 @@ MD_FILTER = "Markdown (*.md *.markdown *.mdown);;Text (*.txt);;All files (*)"
 
 class MainWindow(Rounded, QWidget):
     render_requested = Signal(int, str, str, str)
+    nexus_requested = Signal(int, str, str, str)
 
     # Margin around the content that acts as the resize border. Windows gets
     # native resize edges from WM_NCHITTEST; elsewhere the window manager is
@@ -54,6 +59,10 @@ class MainWindow(Rounded, QWidget):
         motion.REDUCED["on"] = motion.REDUCED["on"] or self.settings.value("animations", True) in (False, "false")
         self._ready = False  # no transitions while the window is being built
         self._welcome_pending = not (path and Path(path).is_file()) and self.settings.value("welcome", True) not in (False, "false")
+        # The three-step guide plays once, at the first start that is about looking
+        # around: not when you came to open a file or to get lost writing back.
+        self._guide_pending = not (path and Path(path).is_file()) and self.settings.value("guide_seen", False) not in (True, "true")
+        self.guide: Guide | None = None
         self.theme = LIGHT if self.settings.value("theme", "dark") == "light" else DARK
         try:
             pt = float(self.settings.value("font_pt", 13.5))
@@ -84,6 +93,7 @@ class MainWindow(Rounded, QWidget):
         for w in (self.titlebar, self.footer, self.findbar):
             w.setCursor(Qt.CursorShape.ArrowCursor)
         self.waves = WaveOverlay(self)
+        self.nexus = NexusView(self)
         self.splitter.installEventFilter(self)
 
         self._build_actions()
@@ -114,6 +124,29 @@ class MainWindow(Rounded, QWidget):
         self.preview.dispose = self._dispose_doc
         self._rthread.start()
 
+        # The notes folder is read on a thread of its own, a moment after a file
+        # is opened or saved, so [[ and the Nexus are ready before you ask.
+        self.graph: Graph | None = None
+        self._pseq = 0
+        self._pthread = QThread(self)
+        self._pworker = NexusWorker()
+        self._pworker.moveToThread(self._pthread)
+        self.nexus_requested.connect(self._pworker.build)
+        self._pworker.done.connect(self._nexus_ready)
+        self._pthread.start(QThread.Priority.LowPriority)
+        self.nexus_timer = QTimer(self, singleShot=True, interval=400)
+        self.nexus_timer.timeout.connect(self.read_folder)
+        self.editor.note_names = self._note_names
+        self.editor.link_followed.connect(self.follow)
+        self.preview.anchorClicked.connect(lambda u: self.follow(bytes(u.toEncoded()).decode()))
+        self.nexus.open_note.connect(self._open_from_nexus)
+        self.nexus.link_all.connect(self._link_mentions)
+        self.nexus.choose_folder.connect(self.choose_notes_folder)
+        self.nexus.help_wanted.connect(self.show_guide)
+        self.nexus.hint_done.connect(lambda: self.settings.setValue("nexus_hints", False))
+        if self.settings.value("nexus_hints", True) in (False, "false"):
+            self.nexus.hints.clear()
+
         self.editor.textChanged.connect(self._text_changed)
         self.editor.cursorPositionChanged.connect(self.pos_timer.start)
         self.editor.selectionChanged.connect(self.wc_timer.start)
@@ -129,6 +162,9 @@ class MainWindow(Rounded, QWidget):
         tb.b_theme.clicked.connect(lambda _=False: self.toggle_theme())
         tb.b_menu.clicked.connect(lambda _=False: self.show_menu())
         tb.b_outline.clicked.connect(lambda _=False: self.show_outline())
+        tb.b_nexus.clicked.connect(lambda _=False: self.toggle_nexus())
+        tb.asked.connect(lambda pos: self.bar_menu(self).exec(pos))
+        self._show_buttons()
 
         QShortcut(QKeySequence("Escape"), self, activated=self._escape)
 
@@ -161,7 +197,7 @@ class MainWindow(Rounded, QWidget):
             self.editor.setPlainText(text)
             self.editor.document().clearUndoRedoStacks()
             self.editor.document().setModified(True)
-            self._welcome_pending = False
+            self._welcome_pending = self._guide_pending = False
             QTimer.singleShot(600, lambda: self.notify("Unsaved writing recovered"))
             return
         last = self.session.recent()
@@ -178,7 +214,7 @@ class MainWindow(Rounded, QWidget):
         self.toast.show_message(text, self.theme)
 
     def toast_bottom(self) -> int:
-        if not self.footer.isVisible():
+        if not self.footer.isVisible() or not self.nexus.isHidden():
             return self.height() - 24
         if self.footer.floating:
             return self.footer.geometry().top() + DockBar.SHADOW - 6
@@ -199,13 +235,22 @@ class MainWindow(Rounded, QWidget):
             h = self.footer.height()
             self.footer.setGeometry(area.center().x() - w // 2 + 1, area.bottom() - h - 6, w, h)
             self.footer.raise_()
+        top = self.titlebar.geometry().bottom() + 1 if self.titlebar.isVisible() else 0
+        m = self.layout().contentsMargins()
+        page = QRect(m.left(), top, self.width() - m.left() - m.right(), self.height() - top - m.bottom())
+        if not self.nexus.isHidden():
+            self.nexus.radius = max(0.0, self._round_r() - 1) if self._corner == "alpha" else 0.0
+            self.nexus.setGeometry(page)
+            self.nexus.raise_()
+        if self.guide is not None:
+            self.guide.radius = max(0.0, self._round_r() - 1) if self._corner == "alpha" else 0.0
+            self.guide.setGeometry(page)
+            self.guide.raise_()
         if self.toast.isVisible():
             self.toast._place()
             self.toast.raise_()
         if self.welcome is not None:
-            top = self.titlebar.geometry().bottom() + 1 if self.titlebar.isVisible() else 0
-            m = self.layout().contentsMargins()
-            self.welcome.setGeometry(m.left(), top, self.width() - m.left() - m.right(), self.height() - top - m.bottom())
+            self.welcome.setGeometry(page)
             self.welcome.radius = max(0.0, self._round_r() - 1) if self._corner == "alpha" else 0.0
             self.welcome.raise_()
             self.waves.raise_()
@@ -219,7 +264,7 @@ class MainWindow(Rounded, QWidget):
         self._compact = compact
         self.titlebar.title.setVisible(compact < 2)
         self._update_title()
-        self.titlebar.b_outline.setVisible(compact < 2)
+        self._show_buttons()
         for b in self.fmt_buttons[6:8]:  # code and link stay in the shortcuts and menu
             b.setVisible(compact < 2)
         self.update_words()
@@ -235,7 +280,70 @@ class MainWindow(Rounded, QWidget):
 
     def _welcome_done(self):
         self.welcome = None
-        self.editor.setFocus()
+        if self._guide_pending:
+            self.show_guide()
+        else:
+            self.editor.setFocus()
+
+    def show_guide(self):
+        """How the Nexus works, in three steps. By itself only once; after that, when asked."""
+        self._guide_pending = False
+        if self.guide is not None:
+            return
+        if self.welcome is not None:
+            self.welcome.skip()
+        self.guide = Guide(self, self.theme, "Start writing" if self.nexus.isHidden() else "Back to my notes")
+        self.guide.finished.connect(self._guide_done)
+        for a in self.writing_actions:
+            a.setEnabled(False)
+        self._place_overlays()
+        self.guide.start()
+
+    def _guide_done(self):
+        self.guide = None
+        self.settings.setValue("guide_seen", True)
+        writing = self.nexus.isHidden()
+        for a in self.writing_actions:
+            a.setEnabled(writing)
+        (self.editor if writing else self.nexus.water).setFocus()
+
+    # ---- which buttons the top bar shows ----
+    def shown_buttons(self) -> list[str]:
+        """The ones you ticked. Kept as names, so new buttons never undo a choice."""
+        saved = self.settings.value("bar_buttons")
+        if saved is None:
+            return [name for name, _label, on in TitleBar.BUTTONS if on]
+        return [name for name in str(saved).split(",") if name]
+
+    def _show_buttons(self):
+        shown = [] if self.settings.value("bar_hidden", False) in (True, "true") else self.shown_buttons()
+        for name, _label, _on in TitleBar.BUTTONS:
+            # in a narrow window the outline makes room for the file name; the menu still has it
+            self.titlebar.button(name).setVisible(name in shown and not (name == "outline" and self._compact == 2))
+
+    def _set_button(self, name: str, on: bool):
+        shown = [n for n in self.shown_buttons() if n != name] + ([name] if on else [])
+        self.settings.setValue("bar_buttons", ",".join(shown))
+        if on and self.a_bar.isChecked():
+            self.a_bar.setChecked(False)  # ticking a button means you want to see it
+        self._show_buttons()
+
+    def _hide_buttons(self, on: bool):
+        self.settings.setValue("bar_hidden", bool(on))
+        self._show_buttons()
+
+    def bar_menu(self, parent) -> TickMenu:
+        m = TickMenu(parent)
+        m.setTitle("Top bar buttons")
+        shown = self.shown_buttons()
+        for name, label, _on in TitleBar.BUTTONS:
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(name in shown)
+            a.toggled.connect(lambda on, n=name: self._set_button(n, on))
+        m.addSeparator()
+        m.addAction(self.a_bar)
+        return m
 
     def _set_welcome_on_start(self, on: bool):
         self.settings.setValue("welcome", bool(on))
@@ -311,8 +419,11 @@ class MainWindow(Rounded, QWidget):
         self.editor.set_bottom_pad(pad)
         self.preview.set_bottom_pad(pad)
 
-    def _act(self, text, fn, key=None) -> QAction:
+    def _act(self, text, fn, key=None, writing=False) -> QAction:
+        """`writing` actions change the text, so they rest while the Nexus covers it."""
         a = QAction(text, self)
+        if writing:
+            self.writing_actions.append(a)
         if key:
             a.setShortcut(QKeySequence(key))
         a.triggered.connect(lambda _=False, f=fn: f())
@@ -321,13 +432,14 @@ class MainWindow(Rounded, QWidget):
 
     def _build_actions(self):
         e = self.editor
+        self.writing_actions: list[QAction] = []
         self.a_new = self._act("New", self.new_file, "Ctrl+N")
         self.a_open = self._act("Open\u2026", self.open_dialog, "Ctrl+O")
         self.a_save = self._act("Save", self.save, "Ctrl+S")
         self.a_saveas = self._act("Save as\u2026", self.save_as, "Ctrl+Shift+S")
-        self.a_export = self._act("Export as HTML\u2026", self.export_html, "Ctrl+Shift+E")
-        self.a_pdf = self._act("Export as PDF\u2026", self.export_pdf, "Ctrl+Shift+D")
-        self.a_find = self._act("Find\u2026", self.findbar.open_bar, "Ctrl+F")
+        self.a_export = self._act("As HTML\u2026", self.export_html, "Ctrl+Shift+E")
+        self.a_pdf = self._act("As PDF\u2026", self.export_pdf, "Ctrl+Shift+D")
+        self.a_find = self._act("Find\u2026", self.find, "Ctrl+F")
         self.a_zin = self._act("Larger text", lambda: self.zoom(1), "Ctrl+=")
         self.a_zout = self._act("Smaller text", lambda: self.zoom(-1), "Ctrl+-")
         self.a_zreset = self._act("Reset text size", lambda: self.zoom(0), "Ctrl+0")
@@ -340,26 +452,45 @@ class MainWindow(Rounded, QWidget):
         self.a_welcome_start.setChecked(self.settings.value("welcome", True) not in (False, "false"))
         self.a_welcome_start.toggled.connect(self._set_welcome_on_start)
         self.a_outline = self._act("Outline\u2026", self.show_outline, "Ctrl+Shift+O")
+        self.a_nexus = self._act("Nexus\u2026", self.toggle_nexus, "Ctrl+Shift+G")
+        self.a_folder = self._act("Notes folder\u2026", self.choose_notes_folder)
         self.a_anim = QAction("Animations", self, checkable=True)
         self.a_anim.setChecked(not motion.REDUCED["on"])
         self.a_anim.toggled.connect(self._set_animations)
         self.a_reopen = QAction("Reopen last file at start", self, checkable=True)
         self.a_reopen.setChecked(self.settings.value("reopen", True) not in (False, "false"))
         self.a_reopen.toggled.connect(lambda on: self.settings.setValue("reopen", bool(on)))
+        self.a_guide = self._act("How the Nexus works", self.show_guide)
+        self.a_bar = QAction("Hide all buttons", self, checkable=True)
+        self.a_bar.setShortcut(QKeySequence("Ctrl+Shift+B"))
+        self.a_bar.setChecked(self.settings.value("bar_hidden", False) in (True, "true"))
+        self.a_bar.toggled.connect(self._hide_buttons)
+        self.addAction(self.a_bar)
         self.a_about = self._act("About Raining Md", self.about)
         self.a_quit = self._act("Quit", self.close, "Ctrl+Q")
         # Formatting shortcuts (buttons live in the footer)
-        self._act("Bold", lambda: e.wrap("**"), "Ctrl+B")
-        self._act("Italic", lambda: e.wrap("*"), "Ctrl+I")
-        self._act("Strikethrough", lambda: e.wrap("~~"), "Ctrl+Shift+X")
-        self._act("Heading", e.cycle_heading, "Ctrl+H")
-        self._act("Quote", lambda: e.toggle_prefix("> "), "Ctrl+Shift+Q")
-        self._act("List", lambda: e.toggle_prefix("- "), "Ctrl+Shift+L")
-        self._act("Code", e.insert_code, "Ctrl+Shift+C")
-        self._act("Link", e.insert_link, "Ctrl+K")
-        self.a_highlight = self._act("Highlight", lambda: e.wrap("=="), "Ctrl+Shift+H")
+        self._act("Bold", lambda: e.wrap("**"), "Ctrl+B", True)
+        self._act("Italic", lambda: e.wrap("*"), "Ctrl+I", True)
+        self._act("Strikethrough", lambda: e.wrap("~~"), "Ctrl+Shift+X", True)
+        self._act("Heading", e.cycle_heading, "Ctrl+H", True)
+        self._act("Quote", lambda: e.toggle_prefix("> "), "Ctrl+Shift+Q", True)
+        self._act("List", lambda: e.toggle_prefix("- "), "Ctrl+Shift+L", True)
+        self._act("Code", e.insert_code, "Ctrl+Shift+C", True)
+        self._act("Link", e.insert_link, "Ctrl+K", True)
+        self.a_highlight = self._act("Highlight", lambda: e.wrap("=="), "Ctrl+Shift+H", True)
+        self.a_note_link = self._act("Link to a note", e.insert_note_link, "Ctrl+Shift+K", True)
+        self._act("Follow link", e.follow_link, "Ctrl+Return", True)
 
     def show_menu(self):
+        """Everything the app can do, short enough to stay in one column on a small laptop."""
+
+        def sub(title: str, *actions, kind=RoundMenu) -> RoundMenu:
+            s = kind(m)
+            s.setTitle(title)
+            for a in actions:
+                s.addAction(a) if a else s.addSeparator()
+            return s
+
         m = RoundMenu(self)
         m.addAction(self.a_new)
         m.addAction(self.a_open)
@@ -374,23 +505,20 @@ class MainWindow(Rounded, QWidget):
             rm.addSeparator()
             rm.addAction("Clear list", self.session.clear_recent)
             m.addMenu(rm)
-        for a in (self.a_save, self.a_saveas, self.a_export, self.a_pdf):
-            m.addAction(a)
+        m.addAction(self.a_save)
+        m.addAction(self.a_saveas)
+        m.addMenu(sub("Export", self.a_export, self.a_pdf))
         m.addSeparator()
-        m.addAction(self.a_find)
-        m.addAction(self.a_outline)
-        m.addSeparator()
-        for a in (self.a_zin, self.a_zout, self.a_zreset):
+        for a in (self.a_find, self.a_outline, self.a_nexus, self.a_note_link):
             m.addAction(a)
         m.addSeparator()
         for a in (self.a_focus, self.a_view, self.a_theme, self.a_zen):
             m.addAction(a)
+        m.addMenu(sub("Text size", self.a_zin, self.a_zout, self.a_zreset))
+        m.addMenu(self.bar_menu(m))
         m.addSeparator()
-        m.addAction(self.a_welcome)
-        m.addAction(self.a_welcome_start)
-        m.addAction(self.a_reopen)
-        m.addAction(self.a_anim)
-        m.addAction(self.a_about)
+        m.addMenu(sub("Settings", self.a_folder, None, self.a_welcome_start, self.a_reopen, self.a_anim, kind=TickMenu))
+        m.addMenu(sub("Help", self.a_guide, self.a_welcome, self.a_about))
         m.addAction(self.a_quit)
         btn = self.titlebar.b_menu
         pos = btn.mapToGlobal(QPoint(btn.width() - m.sizeHint().width(), btn.height() + 4))
@@ -409,9 +537,12 @@ class MainWindow(Rounded, QWidget):
             b.theme = t
             b.update()
         self.waves.set_theme(t)
+        self.nexus.set_theme(t)
         if self.welcome is not None:
             self.welcome.theme = t
             self.welcome.update()
+        if self.guide is not None:
+            self.guide.set_theme(t)
         self.editor.apply_theme(t)
         self.refresh_preview()
         self.update()
@@ -424,8 +555,10 @@ class MainWindow(Rounded, QWidget):
     def _set_animations(self, on: bool):
         motion.REDUCED["on"] = not on
         self.settings.setValue("animations", bool(on))
+        self.nexus.water.set_animations()
 
     def set_view(self, mode: int):
+        self.close_nexus()
         prev, self.view_mode = self.view_mode, mode
         animate = self._ready and self.isVisible() and not motion.REDUCED["on"]
         total = max(2, self.splitter.width())
@@ -461,6 +594,7 @@ class MainWindow(Rounded, QWidget):
         self.set_view((self.view_mode + 1) % 3)
 
     def set_focus_mode(self, on: bool):
+        self.close_nexus()
         self.editor.set_focus_mode(on)
         self.b_focus.setChecked(on)
         self.editor.setFocus()
@@ -539,6 +673,11 @@ class MainWindow(Rounded, QWidget):
     def _escape(self):
         if self.welcome is not None:
             self.welcome.skip()
+        elif self.guide is not None:
+            self.guide.finish()
+        elif not self.nexus.isHidden():
+            if self.nexus.escape():
+                self.close_nexus()
         elif self.findbar.isVisible():
             self.findbar.close_bar()
         elif self.isFullScreen():
@@ -611,6 +750,8 @@ class MainWindow(Rounded, QWidget):
         self.editor.document().clearUndoRedoStacks()
         self.session.clear_draft()
         self._update_title()
+        self.close_nexus()
+        self.nexus_timer.start()
 
     def open_dialog(self):
         if not self.maybe_save():
@@ -641,6 +782,8 @@ class MainWindow(Rounded, QWidget):
         self.editor.setTextCursor(c)
         QTimer.singleShot(0, self.editor.centerCursor)
         self._update_title()
+        self.close_nexus()
+        self.nexus_timer.start()
 
     def save(self) -> bool:
         if self.path is None:
@@ -659,6 +802,7 @@ class MainWindow(Rounded, QWidget):
 
     def _write(self, p: Path) -> bool:
         try:
+            p.parent.mkdir(parents=True, exist_ok=True)  # [[Trips/Lisbon]] may name a new folder
             p.write_text(self.editor.toPlainText(), encoding="utf-8", newline="\n")
         except OSError as err:
             self._confirm("Couldn\u2019t save the file", f"{p.name}: {err.strerror or err}", [("Close", "cancel", True)])
@@ -669,6 +813,7 @@ class MainWindow(Rounded, QWidget):
         self.session.add_recent(p)
         self._update_title()
         self.notify(f"Saved {p.name}")
+        self.nexus_timer.start()
         return True
 
     def export_html(self):
@@ -682,7 +827,7 @@ class MainWindow(Rounded, QWidget):
             f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>{htmllib.escape(stem)}</title><style>{css}</style></head>"
-            f"<body><main>{md_to_html(self.editor.toPlainText())}</main></body></html>"
+            f"<body><main>{without_note_links(md_to_html(self.editor.toPlainText()))}</main></body></html>"
         )
         try:
             Path(name).write_text(page, encoding="utf-8")
@@ -709,7 +854,7 @@ class MainWindow(Rounded, QWidget):
             mono=css_families(MONO_FONTS), body="11", code="9.5", h1="23", h2="17", h3="13.5",
         )
         doc = QTextDocument()
-        doc.setHtml(f"<html><head><style>{PREVIEW_CSS.substitute(tokens)}</style></head><body>{md_to_html(self.editor.toPlainText())}</body></html>")
+        doc.setHtml(f"<html><head><style>{PREVIEW_CSS.substitute(tokens)}</style></head><body>{without_note_links(md_to_html(self.editor.toPlainText()))}</body></html>")
         w = QPdfWriter(name)
         w.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
         w.setPageMargins(QMarginsF(20, 20, 20, 20), QPageLayout.Unit.Millimeter)
@@ -755,6 +900,7 @@ class MainWindow(Rounded, QWidget):
 
     def show_outline(self):
         """Jump to any heading. The one you are inside is marked."""
+        self.close_nexus()
         m = RoundMenu(self)
         heads = self.headings()
         here = self.editor.textCursor().blockNumber()
@@ -777,6 +923,208 @@ class MainWindow(Rounded, QWidget):
         self.editor.setTextCursor(c)
         self.editor.centerCursor()
         self.editor.setFocus()
+
+    def find(self):
+        """In the Nexus, Ctrl+F finds a note; on the page, it finds words."""
+        if not self.nexus.isHidden():
+            self.nexus.search.setFocus()
+            self.nexus.search.selectAll()
+        else:
+            self.findbar.open_bar()
+
+    # ---- the Nexus: notes and the links between them ----
+    def notes_root(self) -> Path | None:
+        """The chosen notes folder, as long as the open note is in it; otherwise
+        simply the folder the open note is in."""
+        chosen = str(self.settings.value("notes_folder", "") or "")
+        folder = Path(chosen) if chosen and Path(chosen).is_dir() else None
+        if self.path is None:
+            return folder
+        return folder if folder and folder in self.path.parents else self.path.parent
+
+    def read_folder(self):
+        root = self.notes_root()
+        self._pseq += 1
+        if root is None:
+            self.graph = None
+            self._show_graph()
+            return
+        live = (str(self.path), self.editor.toPlainText()) if self.path else ("", "")
+        self.nexus_requested.emit(self._pseq, str(root), *live)
+
+    def _nexus_ready(self, seq: int, graph: Graph):
+        if seq == self._pseq:
+            self.graph = graph
+            self._show_graph()
+
+    def _show_graph(self, arrive: bool = False):
+        if self.nexus.isHidden():
+            return
+        arrive = arrive or self.nexus.graph is None
+        if self.graph is None:
+            self.nexus.wait("Save this note, or choose the folder your notes live in, and they will gather here.", button=True)
+        elif not self.graph.notes:
+            self.nexus.wait("No notes in this folder yet. Write one, save it here, and it will be the first drop.", button=True)
+        else:
+            self.nexus.set_graph(self.graph, self.graph.key_of(self.path) or "", arrive)
+
+    def toggle_nexus(self):
+        if self.guide is not None:
+            self.guide.finish()
+        if not self.nexus.isHidden():
+            self.close_nexus()
+            return
+        if self.welcome is not None:
+            self._guide_pending = False  # you know where you are going
+            self.welcome.skip()
+        for a in self.writing_actions:
+            a.setEnabled(False)
+        self._nexus_button(True)
+        self.nexus.search.clear()
+        self.nexus.show()
+        self._place_overlays()
+        if self.graph is not None and self.graph.root == self.notes_root():
+            self._show_graph(arrive=True)  # show what we know now, then look again
+        elif self.notes_root() is None:
+            self.graph = None
+            self._show_graph()
+        else:
+            self.graph = None
+            self.nexus.wait("Reading your notes\u2026")
+        self.nexus.water.setFocus()
+        self.read_folder()
+
+    def close_nexus(self):
+        if not self._ready or self.nexus.isHidden():
+            return
+        if not motion.REDUCED["on"] and self.isVisible():
+            Crossfade(self).run(motion.MEDIUM)
+        self.nexus.hide()
+        self._nexus_button(False)
+        for a in self.writing_actions:
+            a.setEnabled(True)
+        self.editor.setFocus()
+
+    def _nexus_button(self, on: bool):
+        b = self.titlebar.b_nexus
+        b.setCheckable(on)
+        b.setChecked(on)
+        b.update()
+
+    def choose_notes_folder(self):
+        start = self.notes_root() or Path.home()
+        name = QFileDialog.getExistingDirectory(self, "Choose the folder your notes live in", str(start))
+        if not name:
+            return
+        self.settings.setValue("notes_folder", name)
+        if self.path is not None and Path(name) not in self.path.parents:
+            self.notify("This note is outside that folder, so its own folder is shown")
+        else:
+            self.notify(f"Notes folder: {Path(name).name}")
+        self.graph = None
+        if not self.nexus.isHidden():
+            self.nexus.wait("Reading your notes\u2026")
+        self.read_folder()
+
+    def _note_names(self) -> list[str]:
+        """Everything [[ can offer: written notes, and names still waiting."""
+        g = self.graph
+        if g is None:
+            return []
+        here = g.key_of(self.path)
+        return sorted((g.link_text(k) for k in g.notes if k != here), key=str.casefold)
+
+    def _open_from_nexus(self, key: str):
+        n = self.graph.notes.get(key) if self.graph else None
+        if n is None:
+            return
+        if n.path is not None and n.path == self.path:
+            self.close_nexus()
+        else:
+            self._go_to_note(n.path, n.name if n.path else n.title)
+
+    def _go_to_note(self, path: Path | None, name: str, heading: str = ""):
+        """Open a note, or start it if it is only a name so far."""
+        if path is None:
+            root = self.notes_root()
+            if root is None:  # nowhere to put it yet
+                self.notify("Save this note first, then its links can open")
+                return
+            path = root / (safe_name(name) + ".md")
+        if path != self.path:
+            if not self.maybe_save():
+                return
+            if path.is_file():
+                self.open_path(path)
+            else:
+                self._start_note(path)
+                return
+        self.close_nexus()
+        if heading:
+            want = heading.casefold()
+            block = next((b for _, title, b in self.headings() if title.casefold() == want), None)
+            if block is not None:
+                self._goto_block(block)
+
+    def _start_note(self, path: Path):
+        """A name that was linked but never written becomes a page. Nothing is
+        put on disk until you save it."""
+        self._remember_position()
+        self.path = path
+        self.editor.setPlainText(f"# {path.stem}\n\n")
+        self.editor.document().clearUndoRedoStacks()
+        self.editor.document().setModified(True)
+        c = self.editor.textCursor()
+        c.movePosition(QTextCursor.MoveOperation.End)
+        self.editor.setTextCursor(c)
+        self._update_title()
+        self.close_nexus()
+        self.nexus_timer.start()
+        self.notify(f"New note. Save to keep it as {path.name}")
+
+    def follow(self, href: str):
+        """A link was clicked, in the preview or with Ctrl in the editor."""
+        low = href.lower()
+        if low.startswith("note:"):
+            name, _, heading = unquote(href[5:]).partition("#")
+            if not name:
+                self._go_to_note(self.path, "", heading)
+                return
+            g = self.graph
+            key = g.resolve(name, g.key_of(self.path) or "") if g else None
+            self._go_to_note(g.notes[key].path if key else None, name, heading)
+        elif low.startswith(("http://", "https://", "mailto:")):
+            QDesktopServices.openUrl(QUrl(href))
+        elif href.startswith("#"):
+            self.preview.scrollToAnchor(unquote(href[1:]))
+        else:
+            ref = unquote(href.split("#")[0])
+            p = Path(QUrl(ref).toLocalFile()) if low.startswith("file:") else (self.path.parent if self.path else Path.home()) / ref
+            # Only notes open from a click. A link in a downloaded file must not
+            # be able to start a program.
+            if p.suffix.lower() in NOTE_EXT and p.is_file():
+                if self.maybe_save():
+                    self.open_path(p.resolve())
+            else:
+                self.notify("No note at the end of that link" if p.suffix.lower() in NOTE_EXT else "Raining Md only opens notes and web links")
+
+    def _link_mentions(self):
+        """Turn the names this note already says into links, as one undo step."""
+        g = self.graph
+        key = g.key_of(self.path) if g else None
+        if key is None:
+            return
+        text = self.editor.toPlainText()
+        edits = link_edits(text, g, key)
+        c = self.editor.textCursor()
+        c.beginEditBlock()
+        for a, b, new in edits:  # last first, so earlier positions stay true
+            c.setPosition(to_u16(text, a))
+            c.setPosition(to_u16(text, b), QTextCursor.MoveMode.KeepAnchor)
+            c.insertText(new)
+        c.endEditBlock()
+        self.notify(f"{len(edits)} link{'' if len(edits) == 1 else 's'} added. Undo with {native_keys('Ctrl+Z')} on the page" if edits else "Nothing left to link")
+        self.read_folder()
 
     # ---- resize edges (non-Windows) ----
     def _edges_at(self, pt: QPoint):
@@ -863,8 +1211,9 @@ class MainWindow(Rounded, QWidget):
             return
         self.settings.setValue("geometry", self.saveGeometry())
         self._remember_position()
-        self._rthread.quit()
-        self._rthread.wait(2000)
+        for thread in (self._rthread, self._pthread):
+            thread.quit()
+            thread.wait(2000)
         e.accept()
 
     def paintEvent(self, _e):
@@ -901,6 +1250,8 @@ class MainWindow(Rounded, QWidget):
         if self._welcome_pending:
             self._welcome_pending = False
             self.play_welcome()  # before the first paint, so the editor never flashes
+        elif self._guide_pending:
+            self.show_guide()
 
     def nativeEvent(self, event_type, message):
         """Windows: native resize edges and a real caption area (Aero Snap, shake, drag-to-maximise)."""

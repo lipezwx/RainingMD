@@ -19,10 +19,12 @@ A calm place to write Markdown. Nothing here but you and the words.
 2. Press `Ctrl+Shift+F` for focus mode: only the paragraph you are writing stays lit.
 3. Press `Ctrl+Shift+T` to switch between the dark and light page.
 4. Press `F11` to hide everything but the words.
+5. Type `[[` to link to another note, then `Ctrl+Shift+G` to see them all in the Nexus.
 
 ## What it does
 
 - **Live preview**: editor, split view or full page.
+- **The Nexus**: every note is a drop, every link a thread between two.
 - **Smart writing**: lists and quotes continue when you press Enter.
 - **Export** to a styled HTML page or a PDF, ready to share.
 - **Always private**: files stay on your computer, nothing is uploaded.

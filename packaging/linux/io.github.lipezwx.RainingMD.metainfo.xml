@@ -12,6 +12,7 @@
   <description>
     <p>Raining Md is a quiet, distraction-free Markdown editor. One centred column of text, a live preview when you want it, and nothing else in the way.</p>
     <ul>
+      <li>Link notes with [[double brackets]] and see how they connect in the Nexus</li>
       <li>Focus mode: only the paragraph you are writing stays lit</li>
       <li>Highlight text in a warm honey colour</li>
       <li>Editor, split view or full-page preview</li>
@@ -43,6 +44,8 @@
     <keyword>markdown</keyword>
     <keyword>writing</keyword>
     <keyword>notes</keyword>
+    <keyword>wiki</keyword>
+    <keyword>backlinks</keyword>
     <keyword>distraction-free</keyword>
     <keyword>focus</keyword>
   </keywords>
@@ -54,6 +57,10 @@
     <screenshot type="default">
       <caption>Split view in the dark theme</caption>
       <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/split-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The Nexus: each ring is one link further from the open note</caption>
+      <image>https://raw.githubusercontent.com/lipezwx/RainingMD/main/docs/screenshots/nexus-dark.png</image>
     </screenshot>
     <screenshot>
       <caption>Focus mode</caption>
@@ -74,6 +81,18 @@
     <color type="primary" scheme_preference="dark">#0D1311</color>
   </branding>
   <releases>
+    <release version="1.4.0" date="2026-12-30">
+      <description>
+        <p>The Nexus: link your notes and see how they connect.</p>
+        <ul>
+          <li>Type [[ to link to another note, with a list to pick from</li>
+          <li>The Nexus shows every note as a drop, in 3D; each ring is one link further from the one you are in</li>
+          <li>A guide in three short steps at the first start</li>
+          <li>Choose which buttons the top bar shows, or hide them all with Ctrl+Shift+B</li>
+          <li>See which notes link to this one, and turn plain mentions into links</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-14">
       <description>
         <p>A calmer, clearer look: new bundled fonts (iA Writer Quattro, Literata, Inter), new icons, softer buttons, a simpler title bar and rounder corners.</p>

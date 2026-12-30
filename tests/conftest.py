@@ -21,7 +21,9 @@ def window(qapp, tmp_path, monkeypatch):
     from PySide6.QtCore import QSettings, QStandardPaths
 
     QStandardPaths.setTestModeEnabled(True)
-    QSettings("Raining Company", "Raining Md").clear()
+    s = QSettings("Raining Company", "Raining Md")
+    s.clear()
+    s.setValue("guide_seen", True)
     import main as ui
 
     w = ui.MainWindow()
