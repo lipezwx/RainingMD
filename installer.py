@@ -355,10 +355,11 @@ class Side(QWidget):
             y = 200
         p.setPen(t.fg)
         p.setFont(ui.make_font(ui.DISPLAY_FONTS, 19))
-        p.drawText(QRectF(0, y, w, 30), Qt.AlignmentFlag.AlignHCenter, APP)
+        name = p.fontMetrics().height()  # the serif needs more than its point size, or the g loses its tail
+        p.drawText(QRectF(0, y, w, name), Qt.AlignmentFlag.AlignHCenter, APP)
         p.setPen(t.muted)
         p.setFont(ui.make_font(ui.UI_FONTS, 9.5))
-        p.drawText(QRectF(0, y + 32, w, 20), Qt.AlignmentFlag.AlignHCenter, f"Version {ui.APP_VERSION}")
+        p.drawText(QRectF(0, y + name + 2, w, 20), Qt.AlignmentFlag.AlignHCenter, f"Version {ui.APP_VERSION}")
         p.setPen(t.line)
         p.drawLine(w - 1, 0, w - 1, h)
 
