@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1
+
+- Windows: Setup and the uninstaller can run unattended (`--silent`), so winget and IT scripts can use them.
+- Windows: uninstalling now deletes the program folder too. It used to stay behind.
+- Setup: the app's name in the side panel is no longer cut off at the bottom.
+- macOS (Intel): the disk image is up to date again. The one attached to 1.3.0 was still version 1.1.0.
+- Linux: the Flatpak is back on the release page.
+- Every release now also builds a Microsoft Store package and a snap. How to publish them: `docs/stores.md`.
+
 ## 1.3.0
 
 **A calmer, clearer look**
@@ -16,7 +25,7 @@
 - Selected text gets a soft wash instead of inverting colours.
 
 ## 1.2.1
-- Linux: available as a Flatpak (Flathub) and on the AUR (`raining-md`).
+- Linux: packaged as a Flatpak, and a PKGBUILD for Arch.
 - Linux: the desktop entry and icon are now named `io.github.lipezwx.RainingMD`, so docks and software centres match the window to its icon. The .tar.gz installer cleans up the old names on update.
 
 ## 1.2.0

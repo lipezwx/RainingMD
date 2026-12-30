@@ -74,6 +74,11 @@
     <color type="primary" scheme_preference="dark">#0D1311</color>
   </branding>
   <releases>
+    <release version="1.3.1" date="2026-12-29">
+      <description>
+        <p>Packaging fixes: Setup can run unattended on Windows, the Intel Mac disk image is up to date, and the Flatpak is back on the release page.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-14">
       <description>
         <p>A calmer, clearer look: new bundled fonts (iA Writer Quattro, Literata, Inter), new icons, softer buttons, a simpler title bar and rounder corners.</p>
@@ -85,7 +90,7 @@
     </release>
     <release version="1.2.1" date="2026-12-14">
       <description>
-        <p>Packaging for Flathub and the Arch User Repository. The Linux desktop entry and icon now use the app ID io.github.lipezwx.RainingMD, so docks and software centres show the right icon.</p>
+        <p>Packaged as a Flatpak, with a PKGBUILD for Arch. The Linux desktop entry and icon now use the app ID io.github.lipezwx.RainingMD, so docks and software centres show the right icon.</p>
       </description>
     </release>
     <release version="1.2.0" date="2026-12-10">

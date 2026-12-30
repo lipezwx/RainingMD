@@ -2,12 +2,22 @@ name: Build installers
 
 # Push a tag such as v1.2.0 (or 1.2.0), or publish a release on GitHub, to build
 # every installer and attach it to that release.
-# "Run workflow" (manual) builds them as downloadable artifacts only.
+# Pull requests that touch the packaging, and "Run workflow" (manual), build everything
+# as downloadable artifacts only.
+#
+# Besides the installers, each run keeps the packages for the app stores as artifacts:
+#   microsoft-store   the .msix to upload in Partner Center (docs/stores.md)
+#   snap              the .snap; also sent to the Snap Store's edge channel when the
+#                     SNAPCRAFT_STORE_CREDENTIALS secret is set
+#   winget-manifests  what `wingetcreate submit` needs (tags only)
 on:
   push:
     tags: ["v*", "[0-9]*"]
   release:
     types: [published]
+  pull_request:
+    paths: ["installer.py", "main.py", "make_payload.py", "build.bat", "packaging/**", "snap/**",
+            "requirements*.txt", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 # Publishing a release from the GitHub page also creates its tag; build once.
@@ -46,6 +56,23 @@ jobs:
             Write-Host "$exe started and stayed up"
           }
           "{0:N1} MB installer" -f ((Get-Item dist_installer\rainingmd-installer.exe).Length / 1MB)
+      - name: Unattended install and uninstall (what winget does)
+        shell: pwsh
+        run: |
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RainingMd"
+          $p = Start-Process dist_installer\rainingmd-installer.exe -ArgumentList "--silent" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Setup is still waiting for something" }
+          if ($p.ExitCode -ne 0) { throw "Setup exited with $($p.ExitCode)" }
+          $dir = (Get-ItemProperty $key).InstallLocation
+          if (-not (Test-Path "$dir\RainingMd.exe")) { throw "nothing was installed" }
+          "Installed $((Get-ItemProperty $key).DisplayVersion) in $dir"
+          $p = Start-Process "$dir\RainingMd.exe" -ArgumentList "--uninstall", "--silent" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Uninstall is still waiting for something" }
+          if ($p.ExitCode -ne 0) { throw "Uninstall exited with $($p.ExitCode)" }
+          if (Test-Path $key) { throw "the uninstall entry is still there" }
+          foreach ($i in 1..40) { if (-not (Test-Path $dir)) { break }; Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { throw "$dir is still there" }
+          "Uninstalled cleanly"
       - name: Name the asset
         shell: pwsh
         run: Copy-Item dist_installer\rainingmd-installer.exe dist_installer\rainingmd-installer-windows-x64.exe
@@ -53,6 +80,20 @@ jobs:
         with:
           name: windows
           path: dist_installer/rainingmd-installer-windows-x64.exe
+      - name: Microsoft Store package (packed, installed, started, removed)
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}   # a Store hiccup never holds a release back
+        shell: pwsh
+        run: .\packaging\msix\build.ps1 -Test
+        env:
+          MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+          MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+          MSSTORE_PUBLISHER_NAME: ${{ vars.MSSTORE_PUBLISHER_NAME }}
+          MSSTORE_DISPLAY_NAME: ${{ vars.MSSTORE_DISPLAY_NAME }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store
+          path: dist_installer/rainingmd-store-x64.msix
+          if-no-files-found: warn
 
   linux:
     # The oldest supported Ubuntu keeps the glibc requirement low, so the
@@ -98,6 +139,40 @@ jobs:
           name: macos-${{ matrix.runner }}
           path: dist_installer/*.dmg
 
+  snap:
+    needs: linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: out
+      - name: Unpack the app the linux job built
+        run: |
+          tar xzf out/rainingmd-installer-linux-x64.tar.gz
+          mkdir -p dist && mv rainingmd-installer-linux-x64/RainingMd dist/RainingMd
+          version=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' rainingmd/__init__.py)
+          sed -i "s/^version: .*/version: '$version'/" snap/snapcraft.yaml
+      - name: Build the snap
+        id: snap
+        uses: snapcore/action-build@v1
+      - name: Smoke test (the installed snap starts and stays up)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          sudo snap install --dangerous "${{ steps.snap.outputs.snap }}"
+          code=0
+          timeout 25 xvfb-run -a snap run raining-md > snap.log 2>&1 || code=$?
+          cat snap.log
+          [ "$code" = "124" ] && exit 0
+          echo "the snap exited with $code"
+          QT_DEBUG_PLUGINS=1 timeout 25 xvfb-run -a snap run raining-md 2>&1 | grep -i "cannot load\|no such file" || true
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap
+          path: ${{ steps.snap.outputs.snap }}
+
   release:
     # Publish even if one Mac flavour fails, as long as Windows and Linux built.
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
@@ -111,7 +186,14 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - run: ls -lh out
+      - name: Keep the store packages out of the release page
+        run: rm -f out/*.msix out/*.snap && ls -lh out
+      - name: winget manifests for this version
+        run: python3 packaging/winget/make_manifests.py out/rainingmd-installer-windows-x64.exe winget "${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: winget
       - name: Release notes from CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,3 +208,25 @@ jobs:
           body_path: notes.md
           files: out/*
           generate_release_notes: true
+
+  snap-store:
+    name: Snap Store (edge)
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: snap
+    runs-on: ubuntu-latest
+    env:
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+    steps:
+      - name: Skip without store credentials
+        if: env.SNAPCRAFT_STORE_CREDENTIALS == ''
+        run: echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not set, so the snap was not uploaded."
+      - uses: actions/download-artifact@v4
+        if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        with:
+          name: snap
+          path: out
+      - name: Upload to the edge channel
+        if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        run: |
+          sudo snap install snapcraft --classic
+          snapcraft upload --release=edge out/*.snap

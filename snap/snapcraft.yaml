@@ -1,0 +1,59 @@
+# Snap Store package. CI builds the app with packaging/linux/build.sh first (dist/RainingMd),
+# then this file wraps that folder into a strict snap.
+name: raining-md
+title: Raining Md
+version: '1.3.1' # CI sets this from rainingmd/__init__.py
+summary: A calm place to write Markdown
+description: |
+  Raining Md is a quiet Markdown editor. One centred column of text, a live preview
+  when you want it, and nothing else in the way.
+
+  - Focus mode: only the paragraph you are writing stays lit
+  - Editor, split view or full-page preview
+  - Outline to jump between headings
+  - Highlight text in a warm honey colour
+  - Unsaved writing is kept safe and comes back after a crash
+  - Export to a styled HTML page or a clean PDF
+  - Warm dark and light themes
+
+  Private: it works offline, with no account, and nothing is uploaded.
+website: https://raining-comp.vercel.app
+source-code: https://github.com/lipezwx/RainingMD
+issues: https://github.com/lipezwx/RainingMD/issues
+contact: https://github.com/lipezwx/RainingMD/issues
+license: MIT
+icon: assets/logo.png
+base: core22
+grade: stable
+confinement: strict
+compression: lzo
+
+architectures:
+  - build-on: [amd64]
+
+apps:
+  raining-md:
+    command: app/RainingMd
+    common-id: io.github.lipezwx.RainingMD
+    extensions: [gnome]
+    plugs:
+      - home # the preview shows the images next to your file, and recent files reopen
+      - removable-media
+
+parts:
+  raining-md:
+    plugin: dump
+    source: dist/RainingMd
+    organize:
+      '*': app/
+  x11-libs: # what Qt needs to open a window on X11 and doesn't bring along; a part of its own, so 'organize' leaves it be
+    plugin: nil
+    stage-packages:
+      - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-util1
+      - libxkbcommon-x11-0
